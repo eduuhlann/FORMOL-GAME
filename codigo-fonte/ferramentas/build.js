@@ -6,7 +6,9 @@ const out = process.argv[2] || path.join(root, 'index.html');
 const PASTAS_AUDIO = ['narracao', 'passos', 'altofalante', 'fitas', 'terror', 'musica'];
 const shell = fs.readFileSync(path.join(src, 'shell.html'), 'utf8');
 const three = fs.readFileSync(path.join(src, 'vendor', 'three.min.js'), 'utf8');
-const game = fs.readFileSync(path.join(src, 'game.js'), 'utf8');
+// módulos (ex.: criatura/*.js) entram no game.js nos marcadores /*@@caminho.js@@*/
+const game = fs.readFileSync(path.join(src, 'game.js'), 'utf8').replace(/\/\*@@([\w\/.-]+)@@\*\//g, (m, f) => fs.readFileSync(path.join(src, f), 'utf8'));
+try { new Function(game); } catch (e) { console.error('ERRO DE SINTAXE no game.js montado:', e.message); process.exit(1); }
 const ent = [];
 for (const sub of PASTAS_AUDIO) {
   const d = path.join(root, 'audio', 'jogo', sub);

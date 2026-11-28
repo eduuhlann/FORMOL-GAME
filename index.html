@@ -216,6 +216,7 @@
     <div class="row"><span>NARRAÇÃO</span><button class="tog" id="o_narr"></button></div>
     <div class="row"><span>DIFICULDADE</span><button class="tog" id="o_hard"></button></div>
     <div class="row"><span>QUALIDADE GRÁFICA</span><button class="tog" id="o_gfx"></button></div>
+    <div class="row"><span>INTENSIDADE DO SUSTO</span><button class="tog" id="o_scare"></button></div>
     <div class="row"><span>MODO EXTRA</span><button class="tog" id="o_nolight"></button></div>
     <p class="hint">PESADELO: bateria acaba 60% mais rápido, pilhas valem menos, ele é mais rápido e ouve mais longe, e não há mapa.</p>
     <div class="back">ESC · VOLTAR</div>
@@ -226,7 +227,7 @@
       <span>W A S D</span><span>mover</span><span>MOUSE</span><span>olhar</span>
       <span>SHIFT</span><span>correr · escondido: prender a respiração</span>
       <span>C</span><span>agachar</span><span>F</span><span>ligar / desligar a lanterna</span>
-      <span>BOTÃO DIREITO</span><span>foco concentrado — queima o rosto dele</span>
+      <span>BOTÃO DIREITO</span><span>foco concentrado — 2 s mirado nele e ele foge</span>
       <span>E</span><span>interagir · ler · esconder · segure para instalar fusível/lâmpada</span>
       <span>T</span><span>parar a fita do walkman</span><span>RODA DO MOUSE</span><span>↓ guardar a lanterna · ↑ pegar de volta</span><span>Q</span><span>jogar garrafa (distrai com barulho)</span><span>CONTROLE</span><span>analógicos · A interagir · B agachar · X lanterna · RT foco · LT garrafa · Y mapa</span><span>TAB</span><span>mapa de evacuação</span><span>V</span><span>balanço da câmera</span><span>ESC</span><span>pausa</span>
     </div>
@@ -2072,357 +2073,787 @@ const stats = { deaths: 0, burns: 0, t0: 0 };
 let checkpoint = { installed: 0, battery: 100 };
 
 /* ---------------------------------------------------------------
-   CRIATURA — modelo procedural articulado
+   CRIATURA · parâmetros centrais
+   O paciente P-14 (Tomás Aurélio Reis) depois de quatro anos no escuro:
+   alongado, emaciado, córneas leitosas, queimaduras de "reexposição" no lado
+   esquerdo do rosto, mandíbula deslocada, restos de camisola e de contenções.
    --------------------------------------------------------------- */
-// Anatomia esculpida por deslocamento de vértices (costelas, coluna, órbitas fundas, tendões),
-// pele cadavérica úmida (formol) com veias, livores, cicatrizes com pontos; cabelo ralo molhado.
-const C = { root: new THREE.Group() };
-{
-  // ---------- ruído 3D suave ----------
-  const h3 = (i, j, k) => { let n = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(k, 1440662683)) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); n ^= n >>> 16; return (n & 0xffff) / 0xffff; };
-  const vn = (x, y, z) => {
+const CRIATURA_CFG = {
+  malha: {
+    // tamanho do voxel por região [alta, baixa (LOD)] — as regiões finas têm costuras escondidas por coleira, algemas e ataduras
+    corpo: [0.019, 0.04], cabeca: [0.0056, 0.012], maos: [0.0052, 0.011], pes: [0.0085, 0.018], camisola: [0.02, 0.034],
+    lodDist: [5, 9, 14, 24]           // distância de troca para o LOD baixo, por qualidade gráfica (baixa → ultra)
+  },
+  pele: { rugosidade: 0.62, relevo: 0.55, sss: [0.42, 0.1, 0.07] },
+  // marcha: altura do quadril, inclinação do tronco, passada (m por ciclo), fração de apoio, altura do passo
+  marcha: {
+    parado:   { quadril: 1.0,  tronco: 0.42, passada: 0.7, apoio: 0.62, passo: 0.05, largura: 0.13, bracos: 'pendulo' },
+    andar:    { quadril: 0.98, tronco: 0.48, passada: 1.15, apoio: 0.64, passo: 0.07, largura: 0.12, bracos: 'pendulo', manca: 0.55 },
+    espreitar:{ quadril: 0.8,  tronco: 0.92, passada: 1.0, apoio: 0.72, passo: 0.11, largura: 0.17, bracos: 'baixo' },
+    correr:   { quadril: 0.94, tronco: 0.78, passada: 2.1, apoio: 0.36, passo: 0.17, largura: 0.11, bracos: 'balanco' },
+    galope:   { quadril: 0.84, tronco: 1.28, passada: 2.2, apoio: 0.36, passo: 0.15, largura: 0.14, bracos: 'apoio' },
+    rastejar: { quadril: 0.62, tronco: 1.46, passada: 1.15, apoio: 0.66, passo: 0.1, largura: 0.17, bracos: 'apoio' }
+  },
+  anim: {
+    inclinacaoCabeca: 0.34,           // a cabeça fica sempre tombada para a direita
+    giroCabecaMax: 1.55,              // mais do que um pescoço humano gira
+    espasmoIntervalo: [2.5, 9],
+    congelarChance: 0.35,             // chance de ficar totalmente imóvel ao parar (só os olhos se mexem)
+    sacadaIntervalo: [0.35, 2.4]
+  },
+  ia: {
+    perseguicao: { base: 5.4, aceleracao: 5, surto: 1.16, surtoDur: 1.3, surtoIntervalo: [3.5, 6.5], cansaco: [[16, 0.84], [26, 0.72]], curva: 0.35, bote: 1.12 },
+    perdeVista: 5,                    // s sem ver o jogador até virar busca
+    escutar: [1.2, 2.8],              // s parado escutando um ruído
+    observar: [5, 11],                // s encarando numa aparição
+    olharMax: 2.4,                    // s que o jogador pode encará-lo antes dele reagir
+    aproximacaoMin: 7.5,              // m: perto disso, a aparição acaba (foge ou ataca)
+    esfriar: [38, 70],                // s de calmaria depois de uma perseguição
+    travado: 1.6                      // s sem progresso no caminho = recalcula
+  },
+  tensao: {
+    base: [0, 0.18, 0.24, 0.3, 0.36], // por capítulo
+    eventoIntervalo: [32, 85],        // s entre aparições/sinais na fase de construção
+    primeiro: 55
+  },
+  variantes: {
+    1: { observador: 0.35, furtivo: 0.3, imprevisivel: 0.2, territorial: 0.15, agressivo: 0 },
+    2: { observador: 0.25, furtivo: 0.25, imprevisivel: 0.2, territorial: 0.1, agressivo: 0.2 },
+    3: { observador: 0.15, furtivo: 0.2, imprevisivel: 0.2, territorial: 0.1, agressivo: 0.35 },
+    4: { observador: 0.1, furtivo: 0.25, imprevisivel: 0.2, territorial: 0, agressivo: 0.45 }
+  },
+  susto: { duracao: 0.74, fov: 52, intensidade: [0.35, 0.7, 1] }   // suave / normal / intensa
+};
+
+/* ---------------------------------------------------------------
+   CRIATURA · campos de distância (SDF) e extração de superfície
+   Malhas orgânicas reais: a anatomia é descrita como um campo contínuo
+   (união suave de ossos, músculos e cavidades) e convertida em triângulos
+   por "surface nets" com avaliação esparsa (grade grossa → fina só perto da pele).
+   --------------------------------------------------------------- */
+const SDF = (() => {
+  const hash = (i, j, k) => { let n = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(k, 1440662683)) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); n ^= n >>> 16; return (n & 0xffff) / 0xffff; };
+  function ruido(x, y, z) {
     const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), fx = x - i, fy = y - j, fz = z - k;
-    const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz), L = (a, b, t) => a + (b - a) * t;
-    return L(L(L(h3(i, j, k), h3(i + 1, j, k), u), L(h3(i, j + 1, k), h3(i + 1, j + 1, k), u), v), L(L(h3(i, j, k + 1), h3(i + 1, j, k + 1), u), L(h3(i, j + 1, k + 1), h3(i + 1, j + 1, k + 1), u), v), w) * 2 - 1;
-  };
-  const fbm = (x, y, z) => vn(x, y, z) * 0.6 + vn(x * 2.1 + 5, y * 2.1, z * 2.1) * 0.3 + vn(x * 4.3, y * 4.3 + 9, z * 4.3) * 0.1;
-  const G = (x, s) => Math.exp(-(x * x) / (s * s));
-  // normais suaves mesmo nas costuras (vértices duplicados na mesma posição)
-  const weld = geo => {
-    geo.computeVertexNormals(); const p = geo.attributes.position, n = geo.attributes.normal, map = new Map();
-    for (let i = 0; i < p.count; i++) { const k = p.getX(i).toFixed(4) + ',' + p.getY(i).toFixed(4) + ',' + p.getZ(i).toFixed(4); let e = map.get(k); if (!e) { e = [0, 0, 0, []]; map.set(k, e); } e[0] += n.getX(i); e[1] += n.getY(i); e[2] += n.getZ(i); e[3].push(i); }
-    for (const e of map.values()) { if (e[3].length < 2) continue; const l = Math.hypot(e[0], e[1], e[2]) || 1; for (const i of e[3]) n.setXYZ(i, e[0] / l, e[1] / l, e[2] / l); }
-    n.needsUpdate = true; return geo;
-  };
-  // esculpe: disp(p, n) desloca ao longo da normal; col(p, n) → [r,g,b] (cavidades escuras, hematomas)
-  const sculpt = (geo, disp, col) => {
-    weld(geo); const p = geo.attributes.position, n = geo.attributes.normal, v = new THREE.Vector3(), nv = new THREE.Vector3(), cols = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i); nv.fromBufferAttribute(n, i);
-      const c = col ? col(v, nv) : null; cols[i * 3] = c ? c[0] : 1; cols[i * 3 + 1] = c ? c[1] : 1; cols[i * 3 + 2] = c ? c[2] : 1;
-      if (disp) { v.addScaledVector(nv, disp(v, nv)); p.setXYZ(i, v.x, v.y, v.z); }
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); return weld(geo);
-  };
-  const skinNoise = (s, a) => (p) => fbm(p.x * s, p.y * s, p.z * s) * a;
-  const bruise = (k) => [1 - 0.12 * k, 1 - 0.2 * k, 1 - 0.06 * k];
+    const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
+    const a = hash(i, j, k), b = hash(i + 1, j, k), c = hash(i, j + 1, k), d = hash(i + 1, j + 1, k);
+    const e = hash(i, j, k + 1), f = hash(i + 1, j, k + 1), g = hash(i, j + 1, k + 1), h = hash(i + 1, j + 1, k + 1);
+    const l1 = a + (b - a) * u, l2 = c + (d - c) * u, l3 = e + (f - e) * u, l4 = g + (h - g) * u;
+    const m1 = l1 + (l2 - l1) * v, m2 = l3 + (l4 - l3) * v;
+    return (m1 + (m2 - m1) * w) * 2 - 1;
+  }
+  const fbm = (x, y, z) => ruido(x, y, z) * 0.55 + ruido(x * 2.03 + 7.1, y * 2.03, z * 2.03) * 0.3 + ruido(x * 4.1, y * 4.1 + 3.3, z * 4.1) * 0.15;
+  const smin = (a, b, k) => { if (k <= 0) return Math.min(a, b); const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
+  const smax = (a, b, k) => -smin(-a, -b, k);
+  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-  // ---------- texturas ----------
-  const skinT = tex(512, 512, (g, w, h) => {
-    g.fillStyle = '#b7b3a3'; g.fillRect(0, 0, w, h);
-    grime(g, w, h, 80, 'rgba(150,162,140,A)', 10, 60, .35);    // tom esverdeado de cadáver
-    grime(g, w, h, 45, 'rgba(118,92,122,A)', 10, 55, .25);     // livores arroxeados
-    grime(g, w, h, 30, 'rgba(92,72,52,A)', 6, 40, .35);        // sujeira
-    grime(g, w, h, 22, 'rgba(120,42,40,A)', 3, 18, .3);        // escoriações
-    grime(g, w, h, 30, 'rgba(210,205,180,A)', 8, 30, .25);     // pele esticada sobre osso
-    const vein = (x, y, a, len, wd, depth) => {
-      g.lineWidth = wd; g.beginPath(); g.moveTo(x, y);
-      for (let i = 0; i < len; i++) {
-        a += rand(-.35, .35); x += Math.cos(a) * 6; y += Math.sin(a) * 6; g.lineTo(x, y);
-        if (depth < 2 && Math.random() < 0.08) { g.stroke(); vein(x, y, a + rand(-1.1, 1.1), (len * 0.5) | 0, wd * 0.6, depth + 1); g.lineWidth = wd; g.beginPath(); g.moveTo(x, y); }
+  // cone arredondado de a até b (raio ra → rb)
+  function capsula(a, b, ra, rb) {
+    const bx = b[0] - a[0], by = b[1] - a[1], bz = b[2] - a[2], bb = bx * bx + by * by + bz * bz;
+    return (x, y, z) => {
+      const px = x - a[0], py = y - a[1], pz = z - a[2];
+      const h = Math.min(1, Math.max(0, (px * bx + py * by + pz * bz) / bb));
+      const dx = px - bx * h, dy = py - by * h, dz = pz - bz * h;
+      return Math.sqrt(dx * dx + dy * dy + dz * dz) - (ra + (rb - ra) * h);
+    };
+  }
+  // elipsoide com eixos opcionais (u, v, w ortonormais)
+  function elipsoide(c, r, eixos) {
+    const [u, v, w] = eixos || [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    return (x, y, z) => {
+      const px = x - c[0], py = y - c[1], pz = z - c[2];
+      const qx = (px * u[0] + py * u[1] + pz * u[2]), qy = (px * v[0] + py * v[1] + pz * v[2]), qz = (px * w[0] + py * w[1] + pz * w[2]);
+      const k0 = Math.sqrt((qx / r[0]) ** 2 + (qy / r[1]) ** 2 + (qz / r[2]) ** 2);
+      const k1 = Math.sqrt((qx / (r[0] * r[0])) ** 2 + (qy / (r[1] * r[1])) ** 2 + (qz / (r[2] * r[2])) ** 2);
+      return k1 > 1e-9 ? k0 * (k0 - 1) / k1 : -Math.min(r[0], r[1], r[2]);
+    };
+  }
+  const esfera = (c, r) => (x, y, z) => Math.hypot(x - c[0], y - c[1], z - c[2]) - r;
+
+  /* Campo composto: partes positivas (união suave, cada uma com seu osso e material),
+     cavidades (subtração suave) e um termo de detalhe aplicado perto da superfície.
+     Cada parte tem uma esfera envolvente para descartar avaliações inúteis. */
+  function campo(partes, cavidades, detalhe, recorte) {
+    const P = partes.map(p => ({ ...p, cx: p.c[0], cy: p.c[1], cz: p.c[2] }));
+    const S = (cavidades || []).map(p => ({ ...p, cx: p.c[0], cy: p.c[1], cz: p.c[2] }));
+    // grade de aceleração: cada célula guarda só as partes que podem influir nela
+    const BIN = 0.05, MARGEM = 0.15, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (const p of P) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p.c[i] - p.r - MARGEM); hi[i] = Math.max(hi[i], p.c[i] + p.r + MARGEM); }
+    const n = [0, 1, 2].map(i => Math.max(1, Math.ceil((hi[i] - lo[i]) / BIN))), meia = BIN * 0.87;
+    const binsP = new Array(n[0] * n[1] * n[2]), binsS = new Array(binsP.length);
+    for (let k = 0; k < n[2]; k++) for (let j = 0; j < n[1]; j++) for (let i = 0; i < n[0]; i++) {
+      const x = lo[0] + (i + 0.5) * BIN, y = lo[1] + (j + 0.5) * BIN, z = lo[2] + (k + 0.5) * BIN, q = (k * n[1] + j) * n[0] + i;
+      binsP[q] = P.filter(p => Math.hypot(x - p.cx, y - p.cy, z - p.cz) - p.r - meia <= MARGEM + p.k);
+      binsS[q] = S.filter(p => Math.hypot(x - p.cx, y - p.cy, z - p.cz) - p.r - meia <= p.k + 0.02);
+    }
+    const bin = (x, y, z) => {
+      const i = Math.floor((x - lo[0]) / BIN), j = Math.floor((y - lo[1]) / BIN), k = Math.floor((z - lo[2]) / BIN);
+      return i < 0 || j < 0 || k < 0 || i >= n[0] || j >= n[1] || k >= n[2] ? -1 : (k * n[1] + j) * n[0] + i;
+    };
+    const f = (x, y, z) => {
+      const q = bin(x, y, z);
+      let d = MARGEM;
+      if (q >= 0) {
+        const L = binsP[q];
+        for (let i = 0; i < L.length; i++) {
+          const p = L[i], lb = Math.sqrt((x - p.cx) ** 2 + (y - p.cy) ** 2 + (z - p.cz) ** 2) - p.r;
+          if (lb > d + p.k) continue;
+          d = smin(d, p.f(x, y, z), p.k);
+        }
+        const C = binsS[q];
+        for (let i = 0; i < C.length; i++) {
+          const s = C[i], lb = Math.sqrt((x - s.cx) ** 2 + (y - s.cy) ** 2 + (z - s.cz) ** 2) - s.r;
+          if (lb > s.k - d) continue;
+          d = smax(d, -s.f(x, y, z), s.k);
+        }
+        if (detalhe && d < 0.02 && d > -0.02) d += detalhe(x, y, z, d);
       }
-      g.stroke();
-    };
-    for (let i = 0; i < 18; i++) { g.strokeStyle = `rgba(${rand(55, 85) | 0},${rand(65, 88) | 0},${rand(105, 140) | 0},${rand(.25, .5)})`; vein(rand(0, w), rand(0, h), rand(0, 6.3), rand(20, 55) | 0, rand(1.2, 2.8), 0); }
-    for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(80,58,48,${rand(.06, .22)})`; g.beginPath(); g.arc(rand(0, w), rand(0, h), rand(.5, 1.6), 0, 7); g.fill(); }
-    speckle(g, w, h, 6000, .07);
-    // cicatrizes cirúrgicas com pontos
-    for (let i = 0; i < 5; i++) {
-      const x = rand(40, w - 40), y = rand(40, h - 40), a = rand(0, 6.3), L = rand(50, 130);
-      g.strokeStyle = 'rgba(125,52,58,.75)'; g.lineWidth = 3.5; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L); g.stroke();
-      g.strokeStyle = 'rgba(28,20,20,.85)'; g.lineWidth = 1.3;
-      for (let k = 0; k < L; k += 9) { const px = x + Math.cos(a) * k, py = y + Math.sin(a) * k, nx = -Math.sin(a) * 6, ny = Math.cos(a) * 6; g.beginPath(); g.moveTo(px - nx, py - ny); g.lineTo(px + nx, py + ny); g.stroke(); }
-    }
-  });
-  const skinMaps = deriveMaps(skinT, 3.2, 0.42, 0.78);
-  const SK = new THREE.MeshPhysicalMaterial({ map: skinT, normalMap: skinMaps.normalMap, roughnessMap: skinMaps.roughnessMap, roughness: 1, vertexColors: true, clearcoat: 0.4, clearcoatRoughness: 0.32, sheen: 0.35, sheenColor: new THREE.Color(0x9c9088), sheenRoughness: 0.55, emissive: 0x0b0b09 });
-  const clothT = tex(256, 256, (g, w, h) => {
-    g.fillStyle = '#8b8369'; g.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 2) { g.fillStyle = `rgba(0,0,0,${rand(.05, .14)})`; g.fillRect(0, y, w, 1); }
-    for (let x = 0; x < w; x += 2) { g.fillStyle = `rgba(255,255,255,${rand(.02, .05)})`; g.fillRect(x, 0, 1, h); }
-    grime(g, w, h, 18, 'rgba(150,120,40,A)', 12, 50, .45);   // manchas amareladas de formol
-    grime(g, w, h, 10, 'rgba(70,12,6,A)', 6, 30, .6);        // sangue seco
-    grime(g, w, h, 20, 'rgba(30,26,18,A)', 10, 60, .45);
-    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(25,20,12,.6)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  });
-  const clothMaps = deriveMaps(clothT, 5, 0.85, 1);
-  const CL = new THREE.MeshStandardMaterial({ map: clothT, normalMap: clothMaps.normalMap, roughness: 1, side: THREE.DoubleSide });
-  const LEATHER = new THREE.MeshStandardMaterial({ color: 0x3a2c20, roughness: 0.6 });
-  const BUCKLE = new THREE.MeshStandardMaterial({ color: 0x8a8378, metalness: 0.9, roughness: 0.45 });
-  const NAIL = new THREE.MeshPhysicalMaterial({ color: 0x4a4232, roughness: 0.35, clearcoat: 0.6 });
-  const TEETH = new THREE.MeshPhysicalMaterial({ color: 0xcabd96, roughness: 0.3, clearcoat: 0.8 });
-  const GUM = new THREE.MeshStandardMaterial({ color: 0x3a0c0c, roughness: 0.35 });
-  const HAIR = new THREE.MeshStandardMaterial({ color: 0x15110d, roughness: 0.32, metalness: 0.1 });
-  const mesh = (geo, mat, parent, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; parent.add(m); return m; };
-
-  // membro: torno ao longo de -Y com perfil anatômico (ossos nas pontas, ventre muscular)
-  const limbGeo = (len, prof, flat = 1, back = null) => {
-    const pts = []; const N = 22;
-    pts.push(new THREE.Vector2(0.0005, -len - 0.004));
-    for (let i = N; i >= 0; i--) { const t = i / N; pts.push(new THREE.Vector2(Math.max(0.002, prof(t)), -t * len)); }
-    pts.push(new THREE.Vector2(0.0005, 0.004));
-    const g = new THREE.LatheGeometry(pts, 22, Math.PI, Math.PI * 2); g.scale(1, 1, flat);
-    return sculpt(g, p => { const t = -p.y / len; let d = fbm(p.x * 30, p.y * 30, p.z * 30) * 0.0025; if (back) d += back(t, p); return d; },
-      p => { const t = -p.y / len; return bruise(Math.max(G(t, 0.12), G(t - 1, 0.1)) * 0.9 + 0.15 * (0.5 + 0.5 * vn(p.x * 20, p.y * 20, p.z * 20))); });
-  };
-  const ball = (rx, ry, rz, parent, x, y, z, disp) => { const g = new THREE.SphereGeometry(1, 20, 14); g.scale(rx, ry, rz); sculpt(g, disp || skinNoise(30, 0.002), p => bruise(0.4)); const m = mesh(g, SK, parent); m.position.set(x, y, z); return m; };
-  // tubo afunilado (dedos, tendões, cabelo)
-  const taper = (pts, radii, seg = 20, rs = 10) => {
-    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), geo = new THREE.TubeGeometry(curve, seg, 1, rs, false), pos = geo.attributes.position, tmp = new THREE.Vector3();
-    for (let i = 0; i <= seg; i++) {
-      const t = i / seg, c = curve.getPointAt(t), fi = t * (radii.length - 1), i0 = Math.floor(fi), i1 = Math.min(radii.length - 1, i0 + 1), f = fi - i0, r = radii[i0] * (1 - f) + radii[i1] * f;
-      for (let j = 0; j <= rs; j++) { const k = i * (rs + 1) + j; tmp.fromBufferAttribute(pos, k).sub(c).multiplyScalar(r).add(c); pos.setXYZ(k, tmp.x, tmp.y, tmp.z); }
-    }
-    geo.computeVertexNormals(); return { geo, curve };
-  };
-  const paintAll = (geo, c = [1, 1, 1]) => { const n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c[0]; a[i * 3 + 1] = c[1]; a[i * 3 + 2] = c[2]; } geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); return geo; };
-
-  const r = C.root; scene.add(r);
-  C.hips = new THREE.Group(); C.hips.position.y = 1.25; r.add(C.hips);
-  // pelve: cristas ilíacas salientes
-  ball(0.15, 0.1, 0.105, C.hips, 0, 0.01, 0, p => fbm(p.x * 25, p.y * 25, p.z * 25) * 0.003 + 0.018 * G(Math.abs(p.x) - 0.12, 0.03) * G(p.y - 0.05, 0.04) * (p.z > 0 ? 1 : 0.3));
-  C.spine = new THREE.Group(); C.hips.add(C.spine);
-
-  // ---------- tronco esquelético ----------
-  {
-    const prof = [[-0.06, 0.0], [-0.03, 0.118], [0.06, 0.128], [0.18, 0.11], [0.3, 0.118], [0.42, 0.152], [0.55, 0.178], [0.67, 0.19], [0.76, 0.19], [0.81, 0.178], [0.85, 0.14], [0.885, 0.075], [0.91, 0.0]];
-    // perfil suavizado e reamostrado: muitos anéis para as costelas e vértebras terem resolução
-    const spl = new THREE.SplineCurve(prof.map(([y, rr]) => new THREE.Vector2(Math.max(rr, 0.0005), y)));
-    const pts = spl.getSpacedPoints(130).map(v => new THREE.Vector2(Math.max(v.x, 0.0005), v.y));
-    const geo = new THREE.LatheGeometry(pts, 64, Math.PI, Math.PI * 2);
-    { // achata (tórax raso de frente para trás)
-      const p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i); p.setZ(i, z * (z > 0 ? 0.66 : 0.56)); p.setX(i, p.getX(i) * (1 + 0.32 * G(y - 0.79, 0.07))); }
-    }
-    const ribs = (y, th) => { // costelas descem em direção ao esterno
-      const s = (y + 0.13 * Math.pow(1 - Math.abs(th) / Math.PI, 2)) / 0.058;
-      const ridge = Math.pow(0.5 + 0.5 * Math.cos(s * Math.PI * 2), 2.5);
-      const lo = 0.4 + 0.17 * G(th, 0.55);   // arco costal: costelas sobem em "V" no centro do abdômen
-      const mask = (1 - G(th, 0.16)) * G(Math.abs(th) - 1.2, 1.3) * Math.min(1, Math.max(0, (y - lo) / 0.05)) * Math.min(1, Math.max(0, (0.8 - y) / 0.06));
-      return ridge * mask;
-    };
-    sculpt(geo, (p) => {
-      const th = Math.atan2(p.x, p.z), y = p.y, front = Math.max(0, Math.cos(th)), backd = Math.abs(Math.abs(th) - Math.PI);
-      let d = ribs(y, th) * 0.017;
-      d -= 0.038 * front * G(y - 0.3, 0.08);                                         // abdômen afundado sob a caixa torácica
-      d += 0.005 * G(th, 0.1) * (y > 0.48 && y < 0.82 ? 1 : 0);                       // esterno
-      d += 0.011 * G(y - (0.835 - 0.02 * Math.abs(th)), 0.014) * G(Math.abs(th) - 0.75, 0.5) * front;   // clavículas
-      d -= 0.012 * G(y - 0.86, 0.025) * G(th, 0.25);                                  // fúrcula
-      d += 0.009 * G(backd, 0.1) * Math.pow(0.5 + 0.5 * Math.cos(y / 0.045 * Math.PI * 2), 2) * (y > 0.05 ? 1 : 0);   // vértebras
-      d += 0.02 * G(Math.abs(Math.abs(th) - 2.45), 0.32) * G(y - 0.68, 0.075);         // escápulas
-      d += 0.014 * G(Math.abs(th) - 1.15, 0.3) * G(y - 0.03, 0.035);                 // ilíacos
-      d += fbm(p.x * 22, p.y * 22, p.z * 22) * 0.004;
+      if (recorte) d = Math.max(d, recorte(x, y, z));
       return d;
-    }, (p) => {
-      const th = Math.atan2(p.x, p.z), y = p.y, rb = ribs(y, th);
-      const valley = (1 - G(th, 0.16)) * (y > 0.42 && y < 0.79 ? 1 : 0) * (1 - rb) * 0.45;
-      const belly = Math.max(0, Math.cos(th)) * G(y - 0.3, 0.07) * 0.35;
-      const k = 1 - valley - belly; return [k * (1 - 0.05 * belly * 4), k * (1 - 0.1 * belly * 4), k];
-    });
-    const torso = mesh(geo, SK, C.spine);
-  }
-  C.neck = new THREE.Group(); C.neck.position.y = 0.88; C.spine.add(C.neck);
-  { // pescoço fino: tendões (esternocleidomastoideos) e traqueia marcados
-    const g = new THREE.CylinderGeometry(0.047, 0.07, 0.3, 32, 24, true); g.translate(0, 0.13, 0); g.scale(1, 1, 0.82);
-    sculpt(g, p => { const th = Math.atan2(p.x, p.z), t = (p.y + 0.02) / 0.3;
-      return 0.009 * G(Math.abs(th) - (0.55 + 0.6 * (1 - t)), 0.2) + 0.006 * G(th, 0.18) * Math.pow(0.5 + 0.5 * Math.cos(p.y / 0.025 * Math.PI * 2), 2) * 0.6 + 0.008 * G(Math.abs(Math.abs(th) - Math.PI), 0.25) * G(t - 0.05, 0.2) + fbm(p.x * 30, p.y * 30, p.z * 30) * 0.003; },
-      p => { const th = Math.atan2(p.x, p.z); return bruise(0.25 + 0.3 * G(Math.abs(th) - 1.2, 0.4)); });
-    mesh(g, SK, C.neck);
-  }
-  C.head = new THREE.Group(); C.head.position.y = 0.26; C.neck.add(C.head);
-
-  // ---------- cabeça: crânio alongado, órbitas fundas, malar saliente, bochechas chupadas, sorriso sem lábios ----------
-  const HC = new THREE.Vector3(0, 0.15, 0.01), HR = new THREE.Vector3(0.104, 0.165, 0.132);
-  const eyeDir = s => new THREE.Vector3(s * 0.36, 0.1, 0.93).normalize();
-  const dd = (d, x, y, z) => { const l = Math.hypot(x, y, z); return Math.hypot(d.x - x / l, d.y - y / l, d.z - z / l); };
-  const headOff = d => {
-    let o = 0;
-    for (const s of [-1, 1]) {
-      o -= 0.034 * G(dd(d, s * 0.36, 0.1, 0.93), 0.21);       // órbitas
-      o += 0.012 * G(dd(d, s * 0.33, 0.36, 0.88), 0.2);       // arcada supraciliar
-      o += 0.014 * G(dd(d, s * 0.62, -0.05, 0.78), 0.17);     // maçãs do rosto
-      o -= 0.024 * G(dd(d, s * 0.58, -0.42, 0.7), 0.2);       // bochechas chupadas
-      o -= 0.012 * G(dd(d, s * 0.92, 0.25, 0.25), 0.25);      // têmporas fundas
-    }
-    o -= 0.026 * G(dd(d, 0, -0.16, 1), 0.11);                  // cavidade nasal (nariz necrosado)
-    o += 0.006 * G(dd(d, 0, 0.12, 1), 0.08);                   // ponte do nariz
-    o -= 0.013 * G(d.y + 0.53, 0.06) * Math.max(0, d.z - 0.3); // fenda da boca (lábios retraídos)
-    o += fbm(d.x * 5, d.y * 5, d.z * 5) * 0.005;
-    return o;
-  };
-  const headPt = (d, withOff = true) => {
-    const p = new THREE.Vector3(d.x * HR.x, d.y * HR.y, d.z * HR.z);
-    p.z -= 0.04 * Math.max(0, d.y + 0.25) * Math.max(0, 0.35 - d.z);   // crânio puxado para trás
-    if (d.y < 0) p.x *= 1 - 0.3 * -d.y;                                   // rosto afina embaixo
-    if (withOff) p.addScaledVector(d, headOff(d));
-    return p.add(HC);
-  };
-  {
-    const g = new THREE.SphereGeometry(1, 64, 48), p = g.attributes.position, d = new THREE.Vector3(), cols = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) {
-      d.fromBufferAttribute(p, i).normalize(); const q = headPt(d); p.setXYZ(i, q.x, q.y, q.z);
-      let k = 1, rr = 1, gg = 1, bb = 1;
-      for (const s of [-1, 1]) { const e = G(dd(d, s * 0.36, 0.1, 0.93), 0.2); k -= 0.6 * e; rr += 0.05 * e; bb += 0.08 * e; }
-      k -= 0.75 * G(dd(d, 0, -0.16, 1), 0.09);
-      k -= 0.2 * G(dd(d, 0.58, -0.42, 0.7), 0.2) + 0.2 * G(dd(d, -0.58, -0.42, 0.7), 0.2);
-      if (d.y < -0.5 && d.z > 0.15) { k = 0.18; rr = 1.6; gg = 0.7; }                          // interior da boca
-      else k -= 0.5 * G(d.y + 0.52, 0.035) * Math.max(0, d.z);                                  // gengiva/fenda
-      k = Math.max(0.08, k); cols[i * 3] = k * rr; cols[i * 3 + 1] = k * gg; cols[i * 3 + 2] = k * bb;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(cols, 3)); weld(g);
-    mesh(g, SK, C.head);
-  }
-  // interior escuro da boca e garganta
-  { const g = new THREE.SphereGeometry(1, 16, 12); g.scale(0.05, 0.045, 0.06); const m = mesh(g, GUM, C.head, false); m.position.set(0, 0.05, 0.05); }
-  // dentes superiores: irregulares, alguns faltando, amarelados
-  const toothRow = (parent, y, rx, rz, cz, down) => {
-    for (let i = 0; i < 14; i++) {
-      if (Math.random() < 0.15) continue;
-      const a = -1.05 + i / 13 * 2.1, len = rand(0.014, 0.026) * (1 - 0.3 * Math.abs(a));
-      const t = mesh(new THREE.ConeGeometry(rand(0.0045, 0.0062), len, 5), TEETH, parent, false);
-      t.position.set(Math.sin(a) * rx, y + (down ? -len / 2 : len / 2), cz + Math.cos(a) * rz);
-      t.rotation.set(down ? Math.PI + rand(-.15, .15) : rand(-.15, .15), a, rand(-.12, .12));
-    }
-  };
-  toothRow(C.head, 0.068, 0.056, 0.098, 0.022, true);
-  // mandíbula: estreita, queixo ossudo; topo interno escuro (língua/gengiva)
-  C.jaw = new THREE.Group(); C.jaw.position.set(0, 0.06, 0.03); C.head.add(C.jaw);
-  {
-    const g = new THREE.SphereGeometry(1, 32, 22), p = g.attributes.position, d = new THREE.Vector3(), cols = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) {
-      d.fromBufferAttribute(p, i);
-      let x = d.x * 0.072 * (1 - 0.38 * Math.max(0, d.z)), y = d.y * 0.042, z = d.z * 0.078;
-      y -= 0.012 * G(d.x, 0.3) * Math.max(0, d.z);                                     // queixo
-      x *= 1 - 0.12 * G(d.y + 0.3, 0.4);                                                 // ramo da mandíbula afinando
-      const o = fbm(d.x * 6, d.y * 6, d.z * 6) * 0.003; x += d.x * o; y += d.y * o; z += d.z * o;
-      p.setXYZ(i, x, y - 0.035, z + 0.032);
-      const inside = d.y > 0.35 ? 1 : 0, k = inside ? 0.18 : 0.92 - 0.25 * G(d.y + 0.2, 0.3) * G(d.x - 0.7, 0.3);
-      cols[i * 3] = k * (inside ? 1.6 : 1); cols[i * 3 + 1] = k * (inside ? 0.7 : 0.95); cols[i * 3 + 2] = k;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(cols, 3)); weld(g);
-    mesh(g, SK, C.jaw);
-    toothRow(C.jaw, -0.002, 0.05, 0.072, 0.03, false);
-  }
-  // olhos leitosos (catarata), com vasos rompidos; pupila contrai sob a luz
-  {
-    const eyeT = tex(256, 128, (g, w, h) => {
-      g.fillStyle = '#d8d6c6'; g.fillRect(0, 0, w, h);
-      g.strokeStyle = 'rgba(150,30,30,.55)';
-      for (let i = 0; i < 26; i++) { let x = w * 0.25 + rand(-60, 60), y = h * 0.5 + rand(-50, 50); if (Math.hypot(x - w * 0.25, y - h * 0.5) < 22) continue; g.lineWidth = rand(.4, 1.3); g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (w * 0.25 - x) * 0.12 + rand(-4, 4); y += (h * 0.5 - y) * 0.12 + rand(-4, 4); g.lineTo(x, y); } g.stroke(); }
-      grime(g, w, h, 6, 'rgba(170,140,90,A)', 10, 30, .3);
-      const gr = g.createRadialGradient(w * 0.25, h * 0.5, 2, w * 0.25, h * 0.5, 15); gr.addColorStop(0, 'rgba(150,160,150,1)'); gr.addColorStop(0.7, 'rgba(120,128,112,.9)'); gr.addColorStop(1, 'rgba(70,70,60,.9)');
-      g.fillStyle = gr; g.beginPath(); g.arc(w * 0.25, h * 0.5, 15, 0, 7); g.fill();
-      g.fillStyle = 'rgba(235,238,230,.45)'; g.beginPath(); g.arc(w * 0.25 - 2, h * 0.5 + 1, 9, 0, 7); g.fill();   // catarata
-    });
-    C.eyeMat = new THREE.MeshPhysicalMaterial({ map: eyeT, color: 0xbfc8b8, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03, emissive: 0x23261f });
-    C.eyes = [];
-    for (const s of [-1, 1]) {
-      const dv = eyeDir(s), pos = headPt(dv).addScaledVector(dv, -0.004);
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.021, 24, 16), C.eyeMat); e.position.copy(pos); e.lookAt(pos.clone().add(new THREE.Vector3(s * 0.12, 0, 1))); C.head.add(e); C.eyes.push(e);
-      const pu = new THREE.Mesh(new THREE.CircleGeometry(0.0055, 16), new THREE.MeshBasicMaterial({ color: 0x0b0c0a })); pu.position.set(0, 0, 0.0213); e.add(pu); e.userData.pupil = pu;
-      // pálpebra inferior caída / borda vermelha
-      const lid = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.0035, 6, 20, Math.PI), new THREE.MeshStandardMaterial({ color: 0x6a2a2a, roughness: 0.4 })); lid.rotation.z = Math.PI; lid.position.z = 0.004; lid.scale.set(1.05, 0.75, 1); e.add(lid);
-    }
-    const ey = C.eyes[0].position.y, ez = C.eyes[0].position.z;
-    C.eyeGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.glow, color: 0xdfffe8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-    C.eyeGlow.scale.set(0.34, 0.16, 1); C.eyeGlow.position.set(0, ey, ez + 0.03); C.head.add(C.eyeGlow);
-  }
-  // cabelo ralo, longo e molhado grudado no crânio (falhas de calvície)
-  for (let i = 0; i < 46; i++) {
-    const dv = new THREE.Vector3(rand(-1, 1), rand(0.25, 1), rand(-1, 0.45)).normalize(); if (Math.random() < 0.3 && dv.z > 0) continue;
-    const root0 = headPt(dv, false).addScaledVector(dv, 0.002), len = rand(0.18, 0.5), pts = [root0];
-    let p = root0.clone(), dir = dv.clone().multiplyScalar(0.4).add(new THREE.Vector3(0, -1, -0.25)).normalize();
-    for (let k = 1; k <= 6; k++) {
-      p = p.clone().addScaledVector(dir, len / 6);
-      const c = p.clone().sub(HC); const ell = (c.x / (HR.x + 0.012)) ** 2 + (c.y / (HR.y + 0.012)) ** 2 + (c.z / (HR.z + 0.03)) ** 2;
-      if (ell < 1) p.copy(HC).add(c.multiplyScalar(1 / Math.sqrt(ell)));   // escorre pela cabeça
-      dir.y -= 0.25; dir.x += rand(-.15, .15); dir.normalize(); pts.push(p);
-    }
-    const { geo } = taper(pts, [0.0026, 0.002, 0.0015, 0.0008], 18, 4);
-    mesh(geo, HAIR, C.head, false);
+    };
+    f.partes = P;
+    f.vizinhas = (x, y, z) => { const q = bin(x, y, z); return q >= 0 ? binsP[q] : P; };
+    return f;
   }
 
-  // ---------- braços longos e esqueléticos ----------
-  const armUp = t => 0.034 + 0.014 * G(t - 0.04, 0.1) + 0.008 * G(t - 0.33, 0.15) + 0.012 * G(t - 0.985, 0.06);
-  const armLo = t => 0.027 + 0.013 * G(t - 0.14, 0.16) - 0.005 * t + 0.008 * G(t - 0.975, 0.05);
-  C.arms = [];
-  for (const s of [-1, 1]) {
-    const sh = new THREE.Group(); sh.position.set(s * 0.22, 0.8, 0); C.spine.add(sh);
-    const up = new THREE.Group(); sh.add(up);
-    mesh(limbGeo(0.74, armUp, 0.9), SK, up);
-    ball(0.052, 0.068, 0.054, up, s * 0.006, -0.03, 0, p => fbm(p.x * 30, p.y * 30, p.z * 30) * 0.003 + 0.004 * G(p.y + 0.03, 0.03));   // deltoide/acrômio
-    const el = new THREE.Group(); el.position.y = -0.74; up.add(el);
-    ball(0.037, 0.04, 0.036, el, 0, 0, -0.006);                                          // cotovelo ossudo
-    const fo = new THREE.Group(); el.add(fo);
-    mesh(limbGeo(0.8, armLo, 0.8, (t, p) => 0.004 * G(t - 0.4, 0.3) * Math.max(0, -p.z) * 60), SK, fo);
-    // ataduras sujas no antebraço
-    for (let k = 0; k < 3; k++) { const b = mesh(new THREE.TorusGeometry(armLo(0.55 + k * 0.05) * 1.04, 0.006, 6, 18), CL, fo, false); b.rotation.set(Math.PI / 2 + rand(-.25, .25), 0, rand(-.2, .2)); b.position.y = -(0.55 + k * 0.05) * 0.8; b.scale.set(1, 0.8, 1); }
-    const hd = new THREE.Group(); hd.position.y = -0.8; fo.add(hd);
-    // mão: palma magra com ossos dos metacarpos marcados
-    ball(0.04, 0.062, 0.016, hd, 0, -0.058, 0, p => fbm(p.x * 40, p.y * 40, p.z * 40) * 0.0015 + 0.003 * Math.pow(Math.abs(Math.cos(p.x / 0.02 * Math.PI)), 3) * (p.z < 0 ? 1 : 0));
-    // dedos compridos com falanges nodosas e unhas escuras em garra
-    const fx = [-0.027, -0.009, 0.009, 0.026], fl = [0.2, 0.235, 0.225, 0.18];
-    for (let i = 0; i < 5; i++) {
-      const thumb = i === 4, L = thumb ? 0.14 : fl[i], segs = [0.42, 0.33, 0.25], curl = thumb ? [0.3, 0.3, 0.35] : [0.18 + rand(0, .1), 0.4 + rand(0, .15), 0.5 + rand(0, .2)];
-      let p = thumb ? new THREE.Vector3(-s * 0.035, -0.035, -0.012) : new THREE.Vector3(fx[i] * (s > 0 ? 1 : -1), -0.112, 0);
-      let ang = 0, spread = thumb ? -s * 0.5 : (i - 1.5) * 0.06 * (s > 0 ? 1 : -1); const pts = [p.clone()], joints = [];
-      for (let k = 0; k < 3; k++) {
-        ang += curl[k]; const l = L * segs[k];
-        const dir = new THREE.Vector3(Math.sin(spread) * Math.cos(ang), -Math.cos(spread) * Math.cos(ang), -Math.sin(ang));
-        const mid = p.clone().addScaledVector(dir, l * 0.5); p = p.clone().addScaledVector(dir, l); pts.push(mid, p); joints.push(p.clone());
+  /* Surface nets: um vértice por célula cruzada pela superfície, quads entre células vizinhas.
+     Depois cada vértice é projetado na superfície (passo de Newton) e a normal vem do gradiente. */
+  function superficie(f, min, max, h) {
+    const nx = Math.ceil((max[0] - min[0]) / h) + 1, ny = Math.ceil((max[1] - min[1]) / h) + 1, nz = Math.ceil((max[2] - min[2]) / h) + 1;
+    const N = nx * ny * nz, val = new Float32Array(N), feito = new Uint8Array(N), id = (i, j, k) => (k * ny + j) * nx + i;
+    const B = 4, bx = Math.ceil((nx - 1) / B), by = Math.ceil((ny - 1) / B), bz = Math.ceil((nz - 1) / B);
+    const cv = new Float32Array((bx + 1) * (by + 1) * (bz + 1)), cid = (i, j, k) => (k * (by + 1) + j) * (bx + 1) + i;
+    for (let k = 0; k <= bz; k++) for (let j = 0; j <= by; j++) for (let i = 0; i <= bx; i++)
+      cv[cid(i, j, k)] = f(min[0] + Math.min(i * B, nx - 1) * h, min[1] + Math.min(j * B, ny - 1) * h, min[2] + Math.min(k * B, nz - 1) * h);
+    const diag = B * h * 1.75;
+    let avaliados = 0;
+    for (let kb = 0; kb < bz; kb++) for (let jb = 0; jb < by; jb++) for (let ib = 0; ib < bx; ib++) {
+      let mn = 1e9, mx = -1e9;
+      for (let c = 0; c < 8; c++) { const v = cv[cid(ib + (c & 1), jb + ((c >> 1) & 1), kb + ((c >> 2) & 1))]; mn = Math.min(mn, v); mx = Math.max(mx, v); }
+      const ativo = mn < diag && mx > -diag;
+      const i0 = ib * B, j0 = jb * B, k0 = kb * B, i1 = Math.min(nx - 1, i0 + B), j1 = Math.min(ny - 1, j0 + B), k1 = Math.min(nz - 1, k0 + B);
+      for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const q = id(i, j, k);
+        if (feito[q]) continue;
+        if (ativo) { val[q] = f(min[0] + i * h, min[1] + j * h, min[2] + k * h); avaliados++; feito[q] = 1; }
+        else val[q] = mn > 0 ? mn : mx;
       }
-      const rad = thumb ? [0.0085, 0.0078, 0.008, 0.007, 0.0068, 0.0058, 0.0048] : [0.0068, 0.0058, 0.0064, 0.0052, 0.0056, 0.0046, 0.0038];
-      const { geo, curve } = taper(pts, rad, 28, 8); paintAll(geo, [0.95, 0.9, 0.9]); mesh(geo, SK, hd, false);
-      for (let k = 0; k < 2; k++) { const jg = new THREE.SphereGeometry(rad[2 + k * 2] * 1.18, 10, 8); paintAll(jg, [0.85, 0.75, 0.8]); mesh(jg, SK, hd, false).position.copy(joints[k]); }
-      // garra
-      const tg = curve.getTangentAt(1), claw = mesh(new THREE.ConeGeometry(rad[6] * 0.95, 0.026, 6), NAIL, hd, false);
-      claw.position.copy(p).addScaledVector(tg, 0.01); claw.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tg); claw.rotateX(0.35);
     }
-    C.arms.push({ sh, up, el, fo, hd, s });
-  }
-  // correias de couro da camisa de força, com fivelas, penduradas
-  C.straps = [];
-  for (let i = 0; i < 3; i++) {
-    const st = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.9, 0.005, 1, 12, 1), LEATHER); st.geometry.translate(0, -0.45, 0);
-    { const p = st.geometry.attributes.position; for (let k = 0; k < p.count; k++) { const y = p.getY(k); p.setX(k, p.getX(k) + Math.sin(y * 9 + i) * 0.01); p.setZ(k, p.getZ(k) + Math.sin(y * 5 + i * 2) * 0.012); } st.geometry.computeVertexNormals(); }
-    st.position.set(0, -0.2 - i * 0.1, 0.035); st.castShadow = true; C.arms[0].up.add(st); C.straps.push(st);
-    const bk = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.0025, 4, 4), BUCKLE); bk.rotation.z = Math.PI / 4; bk.scale.set(1, 1.3, 1); bk.position.set(0, -0.1, 0.004); st.add(bk);
-  }
-  // cinta de couro presa no tórax
-  { const b = mesh(new THREE.TorusGeometry(0.168, 0.016, 4, 40), LEATHER, C.spine); b.rotation.x = Math.PI / 2; b.scale.set(1, 0.68, 2); b.position.y = 0.6; const bk = mesh(new THREE.BoxGeometry(0.03, 0.036, 0.012), BUCKLE, C.spine, false); bk.position.set(0.05, 0.6, 0.126); }
-  // trapo da camisola hospitalar rasgada em volta do quadril
-  {
-    const g = new THREE.CylinderGeometry(0.2, 0.29, 0.5, 40, 10, true), p = g.attributes.position;
-    for (let k = 0; k < p.count; k++) {
-      const x = p.getX(k), y = p.getY(k), z = p.getZ(k), th = Math.atan2(x, z), t = (0.25 - y) / 0.5;
-      const fold = 1 + Math.sin(th * 7 + y * 3) * 0.06 * t + vn(th * 3, y * 4, 0) * 0.05;
-      let ny = y; if (t > 0.6) ny += Math.max(0, vn(th * 6, 3, 1) * 0.5 + vn(th * 17, 1, 2) * 0.35) * 0.22 * (t - 0.6) / 0.4 * 2.5;   // barra rasgada em tiras
-      p.setXYZ(k, x * fold, ny, z * fold * 0.72);
+    const cel = new Int32Array((nx - 1) * (ny - 1) * (nz - 1)).fill(-1), cidx = (i, j, k) => (k * (ny - 1) + j) * (nx - 1) + i;
+    const pos = [];
+    const E = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+    const cx = [0, 1, 0, 1, 0, 1, 0, 1], cy = [0, 0, 1, 1, 0, 0, 1, 1], cz = [0, 0, 0, 0, 1, 1, 1, 1], g = new Float32Array(8);
+    for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      let m = 0;
+      for (let c = 0; c < 8; c++) { g[c] = val[id(i + cx[c], j + cy[c], k + cz[c])]; if (g[c] < 0) m |= 1 << c; }
+      if (m === 0 || m === 255) continue;
+      let sx = 0, sy = 0, sz = 0, n = 0;
+      for (const [a, b] of E) {
+        if ((g[a] < 0) === (g[b] < 0)) continue;
+        const t = g[a] / (g[a] - g[b]);
+        sx += cx[a] + (cx[b] - cx[a]) * t; sy += cy[a] + (cy[b] - cy[a]) * t; sz += cz[a] + (cz[b] - cz[a]) * t; n++;
+      }
+      cel[cidx(i, j, k)] = pos.length / 3;
+      pos.push(min[0] + (i + sx / n) * h, min[1] + (j + sy / n) * h, min[2] + (k + sz / n) * h);
     }
-    g.computeVertexNormals(); const rag = mesh(g, CL, C.hips); rag.position.y = -0.07;
+    const ind = [];
+    const quad = (a, b, c, d, inv) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; if (inv) ind.push(a, b, c, a, c, d); else ind.push(a, c, b, a, d, c); };
+    for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const a = val[id(i, j, k)] < 0, b = val[id(i + 1, j, k)] < 0; if (a === b) continue;
+      quad(cel[cidx(i, j - 1, k - 1)], cel[cidx(i, j, k - 1)], cel[cidx(i, j, k)], cel[cidx(i, j - 1, k)], a);
+    }
+    for (let k = 1; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+      const a = val[id(i, j, k)] < 0, b = val[id(i, j + 1, k)] < 0; if (a === b) continue;
+      quad(cel[cidx(i - 1, j, k - 1)], cel[cidx(i - 1, j, k)], cel[cidx(i, j, k)], cel[cidx(i, j, k - 1)], a);
+    }
+    for (let k = 0; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+      const a = val[id(i, j, k)] < 0, b = val[id(i, j, k + 1)] < 0; if (a === b) continue;
+      quad(cel[cidx(i - 1, j - 1, k)], cel[cidx(i, j - 1, k)], cel[cidx(i, j, k)], cel[cidx(i - 1, j, k)], a);
+    }
+    const P = new Float32Array(pos), Nn = new Float32Array(P.length), e = h * 0.5;
+    for (let v = 0; v < P.length; v += 3) {
+      let x = P[v], y = P[v + 1], z = P[v + 2];
+      {
+        const a = f(x + e, y - e, z - e), b = f(x - e, y - e, z + e), c = f(x - e, y + e, z - e), d4 = f(x + e, y + e, z + e);
+        const gx = a - b - c + d4, gy = -a - b + c + d4, gz = -a + b - c + d4, gl = Math.hypot(gx, gy, gz) || 1, d = (a + b + c + d4) * 0.25;
+        const step = Math.max(-h, Math.min(h, d));
+        x -= gx / gl * step; y -= gy / gl * step; z -= gz / gl * step;
+        Nn[v] = gx / gl; Nn[v + 1] = gy / gl; Nn[v + 2] = gz / gl;
+      }
+      P[v] = x; P[v + 1] = y; P[v + 2] = z;
+    }
+    return { pos: P, nrm: Nn, idx: new Uint32Array(ind), avaliados, grade: N };
   }
-  // ---------- pernas ----------
-  const thigh = t => 0.05 + 0.02 * G(t - 0.12, 0.22) - 0.01 * t + 0.016 * G(t - 0.985, 0.07);
-  const shin = t => 0.034 + 0.01 * G(t - 0.2, 0.18) - 0.01 * t + 0.012 * G(t - 0.975, 0.05);
-  C.legs = [];
+
+  return { ruido, fbm, smin, smax, ss, capsula, elipsoide, esfera, campo, superficie };
+})();
+
+/* ---------------------------------------------------------------
+   CRIATURA · materiais e shaders
+   Pele: relevo procedural (poros, rugas, cicatriz queloide) por derivadas de tela,
+   veias e manchas cadavéricas, rugosidade/umidade por região, espalhamento
+   subsuperficial aproximado e translucidez nas partes finas; pulsação de veias;
+   brasa nas cicatrizes quando o foco da lanterna o queima.
+   --------------------------------------------------------------- */
+const CRIATURA_MAT = (() => {
+  const U = {
+    uTempo: { value: 0 }, uQueima: { value: 0 }, uAgito: { value: 0 }, uLuz: { value: 0 },
+    uRelevo: { value: 0.0006 }, uSSS: { value: new THREE.Color(...CRIATURA_CFG.pele.sss) },
+    uBalanco: { value: new THREE.Vector3() }, uBarra: { value: 0.7 },
+    uOmbroD: { value: new THREE.Vector3() }, uOmbroE: { value: new THREE.Vector3() }, uPupila: { value: 1 }
+  };
+  const RUIDO = `
+    float cr_h(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+    float cr_vn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(cr_h(i), cr_h(i + vec3(1,0,0)), f.x), mix(cr_h(i + vec3(0,1,0)), cr_h(i + vec3(1,1,0)), f.x), f.y),
+                 mix(mix(cr_h(i + vec3(0,0,1)), cr_h(i + vec3(1,0,1)), f.x), mix(cr_h(i + vec3(0,1,1)), cr_h(i + vec3(1,1,1)), f.x), f.y), f.z); }
+    float cr_fbm(vec3 p){ return cr_vn(p) * 0.5 + cr_vn(p * 2.07 + 3.1) * 0.28 + cr_vn(p * 4.13 + 7.7) * 0.14 + cr_vn(p * 8.3 + 1.3) * 0.08; }
+    vec3 cr_relevo(vec3 sp, vec3 sn, float h, float esc){
+      vec3 sx = dFdx(sp), sy = dFdy(sp), r1 = cross(sy, sn), r2 = cross(sn, sx);
+      float det = dot(sx, r1); vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) * esc;
+      return normalize(abs(det) * sn - grad);
+    }`;
+
+  function pele() {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>
+          attribute vec4 aSup; attribute float aPulso; varying vec4 vSup; varying vec3 vRest; uniform float uTempo, uAgito;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vSup = aSup; vRest = position;
+          float cr_pul = aPulso * (0.5 + 0.5 * sin(uTempo * (4.2 + uAgito * 5.0) + position.y * 34.0));
+          transformed += objectNormal * (cr_pul * 0.0012 + aSup.z * sin(uTempo * 1.1 + position.x * 80.0 + position.y * 55.0) * 0.0002);`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+          varying vec4 vSup; varying vec3 vRest; uniform float uTempo, uQueima, uLuz, uRelevo; uniform vec3 uSSS;` + RUIDO)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float cr_lod = clamp(1.0 - length(fwidth(vRest)) * 70.0, 0.0, 1.0);
+          float cr_veia = smoothstep(0.03, 0.0, abs(cr_fbm(vRest * 36.0) - 0.5)) * (0.3 + 0.7 * vSup.z);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.7, 0.72, 0.95), cr_veia * 0.5 * cr_lod);
+          diffuseColor.rgb *= 0.86 + 0.26 * cr_fbm(vRest * 13.0);
+          float cr_q = uQueima * (0.3 + vSup.w);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.1, 0.07), cr_q * 0.5);`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          roughnessFactor = vSup.x * (1.0 - 0.38 * vSup.y * smoothstep(0.38, 0.72, cr_fbm(vRest * 21.0)));`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          float cr_alt = cr_fbm(vRest * 75.0) * 0.6 + cr_vn(vRest * 520.0) * 0.12 - smoothstep(0.7, 0.76, cr_vn(vRest * 300.0)) * 0.18;
+          cr_alt += vSup.w * cr_fbm(vRest * 48.0) * 2.4 + cr_veia * 0.5;
+          normal = cr_relevo(-vViewPosition, normal, cr_alt, uRelevo * cr_lod);`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          totalEmissiveRadiance += vec3(1.0, 0.32, 0.08) * uQueima * vSup.w * smoothstep(0.55, 0.78, cr_fbm(vRest * 64.0 + uTempo * 0.5)) * 0.7;`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          reflectedLight.directDiffuse += reflectedLight.directDiffuse * uSSS * (0.35 + vSup.z);
+          float cr_borda = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+          reflectedLight.indirectDiffuse += uSSS * cr_borda * vSup.z * uLuz * 0.3;`);
+    };
+    return m;
+  }
+
+  const CAMISOLA_DISCARD = `
+    float cr_barra = uBarra + (cr_fbm(vec3(vRest.x * 26.0, 1.3, vRest.z * 26.0)) - 0.45) * 0.26 + (cr_vn(vec3(atan(vRest.x, vRest.z) * 4.0, 0.0, 2.0)) - 0.5) * 0.12;
+    if (vRest.y < cr_barra) discard;
+    if (cr_fbm(vRest * 23.0) > 0.7) discard;
+    if (vRest.z < -0.015 && vRest.y > 0.92 && abs(vRest.x + (cr_vn(vRest * 28.0) - 0.5) * 0.05) < 0.052) discard;
+    if (vRest.y > 1.5 - vRest.x * 0.95 + 0.05 * smoothstep(0.0, -0.1, vRest.z) + (cr_vn(vRest * 40.0) - 0.5) * 0.05) discard;
+    if (min(distance(vRest, uOmbroD), distance(vRest, uOmbroE)) < 0.088 + (cr_vn(vRest * 50.0) - 0.5) * 0.02) discard;`;
+  function camisola() {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+    const vert = s => s
+      .replace('#include <common>', `#include <common>
+        attribute float aPend; varying vec3 vRest; uniform vec3 uBalanco; uniform float uTempo;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vRest = position;
+        float cr_p = aPend * aPend;
+        transformed.xz += (uBalanco.xz + vec2(sin(uTempo * 2.1 + position.x * 12.0), cos(uTempo * 1.7 + position.z * 14.0)) * 0.01) * cr_p;
+        transformed.y += uBalanco.y * cr_p;`);
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = vert(sh.vertexShader);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+          varying vec3 vRest; uniform float uBarra; uniform vec3 uOmbroD, uOmbroE;` + RUIDO)
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>` + CAMISOLA_DISCARD)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          diffuseColor.rgb *= 0.9 + 0.1 * sin(vRest.x * 1400.0) * sin(vRest.y * 1400.0);
+          diffuseColor.rgb *= 0.8 + 0.3 * cr_fbm(vRest * 9.0);`);
+    };
+    const prof = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    prof.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = vert(sh.vertexShader);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+          varying vec3 vRest; uniform float uBarra; uniform vec3 uOmbroD, uOmbroE;` + RUIDO)
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>` + CAMISOLA_DISCARD);
+    };
+    return { m, prof };
+  }
+
+  function couro() {
+    const t = tex(256, 256, (g, w, h) => {
+      g.fillStyle = '#3a2a1e'; g.fillRect(0, 0, w, h);
+      grime(g, w, h, 40, 'rgba(20,14,10,A)', 6, 40, .6); grime(g, w, h, 16, 'rgba(120,90,60,A)', 4, 18, .25);
+      for (let i = 0; i < 60; i++) { g.strokeStyle = `rgba(12,8,6,${rand(.3, .7)})`; g.lineWidth = rand(.5, 1.5); g.beginPath(); const x = rand(0, w), y = rand(0, h); g.moveTo(x, y); g.lineTo(x + rand(-14, 14), y + rand(-5, 5)); g.stroke(); }
+      g.fillStyle = 'rgba(200,180,140,.35)'; for (let x = 6; x < w; x += 12) { g.fillRect(x, 10, 3, 2); g.fillRect(x, h - 12, 3, 2); }   // costura
+    });
+    const mp = deriveMaps(t, 4, 0.45, 0.8);
+    return new THREE.MeshStandardMaterial({ map: t, normalMap: mp.normalMap, roughnessMap: mp.roughnessMap, roughness: 1, vertexColors: true });
+  }
+  const metal = () => new THREE.MeshStandardMaterial({ color: 0x6e6a62, metalness: 0.85, roughness: 0.42 });
+  const gaze = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+
+  // olho: córnea opaca leitosa, esclera amarelada com vasos, íris quase apagada; pupila controlada por uniforme
+  function olho() {
+    const t = tex(256, 128, (g, w, h) => {
+      g.fillStyle = '#8f876f'; g.fillRect(0, 0, w, h);
+      grime(g, w, h, 30, 'rgba(160,120,90,A)', 6, 30, .35);
+      for (let i = 0; i < 40; i++) { g.strokeStyle = `rgba(${rand(120, 170) | 0},30,30,${rand(.25, .6)})`; g.lineWidth = rand(.4, 1.3); g.beginPath(); let x = rand(0, w), y = rand(0, h); g.moveTo(x, y); for (let k = 0; k < 7; k++) { x += rand(-9, 9); y += rand(-6, 6); g.lineTo(x, y); } g.stroke(); }
+      const cx = 64, cy = 64;
+      const ir = g.createRadialGradient(cx, cy, 2, cx, cy, 27); ir.addColorStop(0, '#6d7473'); ir.addColorStop(0.55, '#8b8f86'); ir.addColorStop(0.9, '#5b5e57'); ir.addColorStop(1, 'rgba(90,92,86,0)');
+      g.fillStyle = ir; g.beginPath(); g.arc(cx, cy, 27, 0, 7); g.fill();
+      const nv = g.createRadialGradient(cx, cy, 0, cx, cy, 36); nv.addColorStop(0, 'rgba(196,204,200,.75)'); nv.addColorStop(0.45, 'rgba(180,188,184,.45)'); nv.addColorStop(1, 'rgba(170,176,172,0)');
+      g.fillStyle = nv; g.beginPath(); g.arc(cx, cy, 36, 0, 7); g.fill();   // névoa da córnea queimada
+      speckle(g, w, h, 900, .08);
+    });
+    const m = new THREE.MeshPhysicalMaterial({ map: t, color: 0xb0aca0, roughness: 0.2, clearcoat: 0.8, clearcoatRoughness: 0.06 });
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, U);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uPupila;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          { vec2 cr_d = vec2((vMapUv.x - 0.25) * 256.0, (vMapUv.y - 0.5) * 128.0); float cr_r = length(cr_d);
+            diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.42, 0.42, 0.44), diffuseColor.rgb, smoothstep(uPupila * 3.2, uPupila * 3.2 + 1.4, cr_r)); }`);
+    };
+    return m;
+  }
+  const dentes = () => new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, clearcoat: 0.45, clearcoatRoughness: 0.3 });
+
+  return { U, pele, camisola, couro, metal, gaze, olho, dentes };
+})();
+
+/* ---------------------------------------------------------------
+   CRIATURA · anatomia, esqueleto e malhas
+   Pose de ligação em metros: +z = frente, +x = lado esquerdo dele (E), -x = direito (D).
+   A anatomia é uma lista de partes (osso + material + forma). O corpo, a cabeça,
+   as mãos e os pés são extraídos em resoluções diferentes; as costuras ficam
+   sob a coleira, as algemas de couro e as ataduras dos tornozelos.
+   --------------------------------------------------------------- */
+const C = { root: new THREE.Group(), ossos: {}, malhas: [], pronto: false };
+{
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = a => Math.hypot(a[0], a[1], a[2]), nrm = a => mul(a, 1 / (len(a) || 1));
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const { capsula, elipsoide, esfera, fbm, ruido, ss } = SDF;
+  const G = (x, s) => Math.exp(-(x * x) / (s * s));
+
+  /* ---------- pontos de referência ---------- */
+  const OMBRO = { D: [-0.205, 1.705, -0.005], E: [0.218, 1.655, 0.034] };      // ombro esquerdo deslocado: mais baixo e à frente
+  const lado = s => s < 0 ? 'D' : 'E';
+  const braco = s => {
+    const L = lado(s), sh = OMBRO[L], d = nrm([s * 0.574, -0.819, 0.035]), el = add(sh, mul(d, 0.41)), wr = add(el, mul(d, 0.43));
+    const w = [0, 0, 1], v = mul(nrm(cross(w, d)), s < 0 ? 1 : -1);
+    return { L, sh, d, el, wr, w, v };
+  };
+  const BR = { D: braco(-1), E: braco(1) };
+  const perna = s => ({ L: lado(s), hp: [s * 0.092, 1.035, 0], kn: [s * 0.104, 0.548, 0.022], an: [s * 0.112, 0.088, -0.028], bola: [s * 0.118, 0.028, 0.122], ponta: [s * 0.121, 0.016, 0.19] });
+  const PE = { D: perna(-1), E: perna(1) };
+  const OLHO = { E: [0.031, 2.117, 0.066], D: [-0.033, 2.11, 0.069] }, RAIO_OLHO = { E: 0.0142, D: 0.0152 };
+  const DEDOS = [['i', 0.027, 0.11, 0.155], ['m', 0.009, 0.03, 0.176], ['a', -0.01, -0.05, 0.165], ['p', -0.028, -0.13, 0.125]];
+
+  /* ---------- esqueleto (posições de ligação) ---------- */
+  const OSSOS = [
+    ['raiz', null, [0, 0, 0]], ['quadril', 'raiz', [0, 1.06, 0]], ['coluna1', 'quadril', [0, 1.19, -0.012]], ['coluna2', 'coluna1', [0, 1.36, -0.03]],
+    ['peito', 'coluna2', [0, 1.52, -0.02]], ['pescoco1', 'peito', [0, 1.74, 0.004]], ['pescoco2', 'pescoco1', [0, 1.86, 0.018]], ['cabeca', 'pescoco2', [0, 1.975, 0.024]],
+    ['mandibula', 'cabeca', [0, 2.08, -0.004]], ['olhoE', 'cabeca', OLHO.E], ['olhoD', 'cabeca', OLHO.D]
+  ];
+  const PONTAS = {};   // ponta de cada osso (para IK e direção de repouso)
   for (const s of [-1, 1]) {
-    const th = new THREE.Group(); th.position.set(s * 0.1, 0, 0); C.hips.add(th);
-    mesh(limbGeo(0.63, thigh, 0.95), SK, th);
-    const kn = new THREE.Group(); kn.position.y = -0.63; th.add(kn);
-    ball(0.044, 0.046, 0.044, kn, 0, 0, 0.012, p => fbm(p.x * 30, p.y * 30, p.z * 30) * 0.002 + 0.008 * G(p.z - 0.04, 0.015) * G(p.y, 0.02));   // patela
-    mesh(limbGeo(0.6, shin, 0.9, (t, p) => 0.012 * G(t - 0.22, 0.14) * Math.max(0, -p.z) * 30), SK, kn);   // panturrilha atrás, canela à frente
-    // pé ossudo com dedos e unhas encardidas
-    const fg = new THREE.SphereGeometry(1, 24, 14); fg.scale(0.042, 0.028, 0.12);
-    sculpt(fg, p => fbm(p.x * 40, p.y * 40, p.z * 40) * 0.002 + 0.004 * Math.pow(Math.abs(Math.cos(p.x / 0.016 * Math.PI)), 4) * (p.y > 0 ? 1 : 0) * Math.max(0, p.z / 0.12), p => bruise(0.5 + 0.4 * Math.max(0, p.z / 0.12)));
-    const ft = mesh(fg, SK, kn); ft.position.set(0, -0.615, 0.06);
-    for (let k = 0; k < 5; k++) {
-      const x = (-0.028 + k * 0.014) * s, l = 0.035 - Math.abs(k - 1) * 0.004, a = new THREE.Vector3(x, -0.62, 0.165), b = a.clone().add(new THREE.Vector3(0, -0.008, l * 0.6)), c = b.clone().add(new THREE.Vector3(0, -0.012, l * 0.4));
-      const { geo } = taper([a, b, c], [0.0075 - k * 0.0006, 0.006, 0.005], 10, 6); paintAll(geo, [0.8, 0.72, 0.72]); mesh(geo, SK, kn, false);
-      const n = mesh(new THREE.SphereGeometry(0.004, 6, 4), NAIL, kn, false); n.position.copy(c).add(new THREE.Vector3(0, 0.002, 0)); n.scale.set(1, 0.4, 1.2);
-    }
-    C.legs.push({ th, knee: kn, s });
+    const b = BR[lado(s)], L = b.L;
+    OSSOS.push(['clavicula' + L, 'peito', [s * 0.025, 1.69, 0.035]], ['ombro' + L, 'clavicula' + L, b.sh], ['cotovelo' + L, 'ombro' + L, b.el], ['mao' + L, 'cotovelo' + L, b.wr]);
+    PONTAS['clavicula' + L] = b.sh; PONTAS['ombro' + L] = b.el; PONTAS['cotovelo' + L] = b.wr; PONTAS['mao' + L] = add(b.wr, mul(b.d, 0.1));
+    b.dedos = DEDOS.map(([n, off, abre, comp]) => {
+      const base = add(add(b.wr, mul(b.d, 0.1)), mul(b.w, off)), fd = nrm(add(add(b.d, mul(b.w, abre)), mul(b.v, 0.08)));
+      const j1 = add(base, mul(fd, comp * 0.45)), j2 = add(j1, mul(fd, comp * 0.32)), j3 = add(j2, mul(fd, comp * 0.23));
+      OSSOS.push(['dedo' + L + n + '1', 'mao' + L, base], ['dedo' + L + n + '2', 'dedo' + L + n + '1', j1], ['dedo' + L + n + '3', 'dedo' + L + n + '2', j2]);
+      PONTAS['dedo' + L + n + '1'] = j1; PONTAS['dedo' + L + n + '2'] = j2; PONTAS['dedo' + L + n + '3'] = j3;
+      return { n, base, fd, j1, j2, j3, comp };
+    });
+    const tb = add(add(add(b.wr, mul(b.d, 0.028)), mul(b.w, 0.03)), mul(b.v, 0.012)), td = nrm(add(add(mul(b.d, 0.55), mul(b.w, 0.8)), mul(b.v, 0.25)));
+    b.polegar = { base: tb, fd: td, j1: add(tb, mul(td, 0.045)), j2: add(tb, mul(td, 0.08)), j3: add(tb, mul(td, 0.108)) };
+    OSSOS.push(['polegar' + L + '1', 'mao' + L, tb], ['polegar' + L + '2', 'polegar' + L + '1', b.polegar.j1], ['polegar' + L + '3', 'polegar' + L + '2', b.polegar.j2]);
+    PONTAS['polegar' + L + '1'] = b.polegar.j1; PONTAS['polegar' + L + '2'] = b.polegar.j2; PONTAS['polegar' + L + '3'] = b.polegar.j3;
+    const p = PE[L];
+    OSSOS.push(['coxa' + L, 'quadril', p.hp], ['joelho' + L, 'coxa' + L, p.kn], ['pe' + L, 'joelho' + L, p.an], ['artelhos' + L, 'pe' + L, p.bola]);
+    PONTAS['coxa' + L] = p.kn; PONTAS['joelho' + L] = p.an; PONTAS['pe' + L] = p.bola; PONTAS['artelhos' + L] = p.ponta;
   }
-  r.traverse(o => { if (o.isMesh) o.receiveShadow = false; });
+  Object.assign(PONTAS, { quadril: [0, 1.19, -0.012], coluna1: [0, 1.36, -0.03], coluna2: [0, 1.52, -0.02], peito: [0, 1.74, 0.004], pescoco1: [0, 1.86, 0.018], pescoco2: [0, 1.975, 0.024], cabeca: [0, 2.2, 0.02], mandibula: [0, 2.03, 0.08] });
+  const BIND = {}, IDX = {}, bones = [];
+  OSSOS.forEach(([n, pai, p], i) => {
+    const b = new THREE.Bone(); b.name = n; IDX[n] = i; BIND[n] = p; bones.push(b); C.ossos[n] = b;
+    if (pai) { const pp = BIND[pai]; b.position.set(p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]); C.ossos[pai].add(b); } else b.position.set(p[0], p[1], p[2]);
+  });
+  C.root.add(C.ossos.raiz); scene.add(C.root);
+  C.root.updateMatrixWorld(true);
+  C.esqueleto = new THREE.Skeleton(bones);
+  C.bind = BIND; C.pontas = PONTAS; C.braco = BR; C.perna = PE; C.olhoPos = OLHO;
+  Object.assign(C, { hips: C.ossos.quadril, spine: C.ossos.coluna1, neck: C.ossos.pescoco1, head: C.ossos.cabeca, jaw: C.ossos.mandibula });
+
+  /* ---------- anatomia ---------- */
+  // mat: 0 pele, 1 unha, 2 boca; tags: fino (translúcido), pulso (veia pulsando), roupa (base da camisola)
+  const PARTES = [], CAV = [];
+  const P = (osso, f, c, r, k, extra) => PARTES.push({ osso, f, c, r, k, mat: 0, ...extra });
+  const cap = (osso, a, b, ra, rb, k, extra) => P(osso, capsula(a, b, ra, rb), mul(add(a, b), 0.5), len(sub(a, b)) / 2 + Math.max(ra, rb), k, extra);
+  const eli = (osso, c, r, k, extra, eixos) => P(osso, elipsoide(c, r, eixos), c, Math.max(...r), k, extra);
+  const esf = (osso, c, r, k, extra) => P(osso, esfera(c, r), c, r, k, extra);
+  const furo = (c, r, k, f) => CAV.push({ f: f || esfera(c, r), c, r: Array.isArray(r) ? Math.max(...r) : r, k });
+  const furoEli = (c, r, k) => CAV.push({ f: elipsoide(c, r), c, r: Math.max(...r), k });
+
+  // tronco emaciado: pelve, cintura afundada, costelas, esterno, clavículas, escápulas, coluna aparente
+  eli('quadril', [0, 1.04, 0], [0.145, 0.1, 0.1], 0.03, { roupa: 1 });
+  for (const s of [-1, 1]) esf('quadril', [s * 0.118, 1.105, 0.035], 0.028, 0.03, { roupa: 1 });
+  cap('coluna1', [0, 1.08, 0], [0, 1.33, -0.012], 0.084, 0.09, 0.05, { roupa: 1 });
+  eli('coluna2', [0, 1.37, 0], [0.132, 0.1, 0.098], 0.04, { roupa: 1 });
+  eli('peito', [0, 1.51, -0.005], [0.153, 0.198, 0.112], 0.04, { roupa: 1 });
+  cap('peito', [0, 1.4, 0.098], [0, 1.64, 0.104], 0.008, 0.009, 0.02, { roupa: 1 });
+  for (const s of [-1, 1]) {
+    const L = lado(s), b = BR[L];
+    cap('clavicula' + L, [s * 0.02, 1.7, 0.085], add(b.sh, [0, 0.004, 0.02]), 0.011, 0.012, 0.022, { roupa: 1 });
+    cap('clavicula' + L, [s * 0.03, 1.775, -0.028], add(b.sh, [-s * 0.035, 0.0, -0.02]), 0.021, 0.015, 0.035, { roupa: 1 });
+    eli('peito', [s * 0.088, 1.585, s > 0 ? -0.118 : -0.104], [0.058, 0.074, 0.018], 0.03, { roupa: 1 });
+  }
+  for (let y = 1.1, i = 0; y < 1.76; y += 0.043, i++) {
+    const osso = y < 1.3 ? 'coluna1' : y < 1.46 ? 'coluna2' : 'peito', z = -0.09 - 0.022 * Math.sin((y - 1.1) / 0.66 * Math.PI);
+    esf(osso, [Math.sin(i * 1.3) * 0.003, y, z], 0.0115, 0.018, { roupa: 1 });
+  }
+  furo([0, 1.27, 0.135], 0.058, 0.035);                                         // abdômen afundado sob as costelas
+  furo([0, 1.21, 0.125], 0.05, 0.03);
+
+  // pescoço comprido com tendões e cartilagem
+  cap('pescoco1', [0, 1.73, 0.0], [0, 1.865, 0.012], 0.04, 0.034, 0.035, { pulso: 0.6 });
+  cap('pescoco2', [0, 1.86, 0.012], [0, 1.995, 0.018], 0.034, 0.033, 0.03, { pulso: 0.6 });
+  for (const s of [-1, 1]) cap('pescoco2', [s * 0.052, 2.06, -0.008], [s * 0.017, 1.755, 0.05], 0.0095, 0.011, 0.016, { pulso: 1 });
+  esf('pescoco1', [0, 1.86, 0.045], 0.013, 0.015);
+
+  // crânio alongado, testa, maçãs, arcada, maxila e mandíbula deslocada
+  eli('cabeca', [0, 2.14, -0.016], [0.079, 0.086, 0.094], 0.03);
+  eli('cabeca', [0.004, 2.152, 0.036], [0.066, 0.052, 0.056], 0.03);
+  cap('cabeca', [-0.057, 2.146, 0.086], [0.057, 2.149, 0.083], 0.0125, 0.012, 0.016);
+  cap('cabeca', [-0.03, 2.153, 0.095], [0.026, 2.155, 0.093], 0.008, 0.008, 0.012);
+  for (const s of [-1, 1]) cap('cabeca', [s * 0.072, 2.104, 0.028], [s * 0.048, 2.098, 0.074], 0.0115, 0.01, 0.02);
+  eli('cabeca', [0, 2.072, 0.056], [0.046, 0.032, 0.036], 0.025);
+  cap('cabeca', [0, 2.137, 0.094], [0, 2.099, 0.1], 0.0085, 0.0075, 0.012, { fino: 1 });
+  for (const s of [-1, 1]) eli('cabeca', [s * 0.085, 2.112, -0.006], [0.009, 0.021, 0.015], 0.012, { fino: 1 });
+  eli('cabeca', [0.031, 2.127, 0.074], [0.02, 0.009, 0.016], 0.006, { palpebra: 1 });   // pálpebra superior esquerda caída (a direita queimou)
+  eli('cabeca', [0.03, 2.1, 0.075], [0.018, 0.006, 0.012], 0.006);
+  eli('cabeca', [-0.033, 2.096, 0.077], [0.016, 0.005, 0.01], 0.006);                       // bolsa sob o olho esquerdo
+  for (const s of [-1, 1]) cap('mandibula', [s * 0.064, 2.088, -0.006], [s * 0.046, 2.016, 0.042], 0.0115, 0.0105, 0.016);
+  cap('mandibula', [-0.04, 2.014, 0.048], [0.04, 2.014, 0.048], 0.0145, 0.0145, 0.02);
+  esf('mandibula', [0.004, 1.997, 0.066], 0.0145, 0.016);
+  eli('mandibula', [0, 2.036, 0.066], [0.039, 0.012, 0.024], 0.012);
+  // órbitas fundas e desiguais, nariz queimado, boca rasgada até a bochecha direita, cavidade oral, têmporas fundas
+  furo(add(OLHO.E, [0, 0.003, 0.016]), 0.0235, 0.007); furo(add(OLHO.D, [-0.001, 0.001, 0.017]), 0.0255, 0.006);
+  for (const s of [-1, 1]) furoEli([s * 0.058, 2.072, 0.078], [0.022, 0.026, 0.02], 0.022);
+  CAV.push({ f: capsula([0, 2.104, 0.104], [0, 2.084, 0.1], 0.004, 0.0105), c: [0, 2.094, 0.102], r: 0.022, k: 0.005 });
+  furoEli([-0.016, 2.0505, 0.088], [0.034, 0.0062, 0.03], 0.004);
+  CAV.push({ f: capsula([-0.03, 2.051, 0.083], [-0.066, 2.068, 0.044], 0.0062, 0.0038), c: [-0.048, 2.06, 0.064], r: 0.03, k: 0.003 });
+  eli('cabeca', [0.034, 2.051, 0.083], [0.016, 0.006, 0.006], 0.008);   // cicatriz grossa fechando o canto esquerdo da boca
+  furoEli([0, 2.054, 0.05], [0.036, 0.021, 0.036], 0.012);
+  for (const s of [-1, 1]) furo([s * 0.092, 2.142, 0.042], 0.026, 0.02);
+
+  // braços longos: deltoide ossudo, úmero fino, cotovelo saliente, antebraço, punho
+  for (const s of [-1, 1]) {
+    const L = lado(s), b = BR[L];
+    esf('ombro' + L, add(b.sh, [s * 0.004, 0.008, 0]), 0.033, 0.03);
+    cap('ombro' + L, b.sh, b.el, 0.029, 0.022, 0.026);
+    cap('ombro' + L, add(b.sh, mul(b.d, 0.06)), add(b.sh, mul(b.d, 0.22)), 0.012, 0.004, 0.02);
+    esf('cotovelo' + L, add(b.el, mul(b.v, -0.006)), 0.026, 0.02);
+    cap('cotovelo' + L, b.el, b.wr, 0.024, 0.018, 0.022);
+    cap('cotovelo' + L, add(b.el, mul(b.d, 0.03)), add(b.el, mul(b.d, 0.2)), 0.012, 0.004, 0.02);   // ventre muscular seco
+    for (const sw of [-1, 1]) esf('cotovelo' + L, add(b.wr, mul(b.w, sw * 0.016)), 0.0125, 0.012);
+    // mão: palma magra, metacarpos marcados no dorso, falanges nodosas, garras escuras
+    eli('mao' + L, add(b.wr, mul(b.d, 0.055)), [0.056, 0.041, 0.0118], 0.014, {}, [b.d, b.w, b.v]);
+    for (const f of b.dedos) cap('mao' + L, add(add(b.wr, mul(b.d, 0.02)), mul(b.v, -0.006)), add(f.base, mul(b.v, -0.004)), 0.0058, 0.0068, 0.008);
+    for (const f of b.dedos) {
+      const n = 'dedo' + L + f.n;
+      cap(n + '1', f.base, f.j1, 0.0082, 0.0071, 0.006, { fino: 1 }); esf(n + '2', f.j1, 0.0087, 0.004, { fino: 1 });
+      cap(n + '2', f.j1, f.j2, 0.0071, 0.0062, 0.005, { fino: 1 }); esf(n + '3', f.j2, 0.0074, 0.004, { fino: 1 });
+      cap(n + '3', f.j2, f.j3, 0.0061, 0.0046, 0.004, { fino: 1 });
+      P(n + '3', capsula(sub(f.j3, mul(f.fd, 0.007)), add(add(f.j3, mul(f.fd, 0.021)), mul(b.v, 0.0065)), 0.0047, 0.0009), f.j3, 0.03, 0.002, { mat: 1 });
+    }
+    const t = b.polegar, n = 'polegar' + L;
+    cap(n + '1', t.base, t.j1, 0.0105, 0.0085, 0.01, { fino: 1 }); cap(n + '2', t.j1, t.j2, 0.0082, 0.007, 0.005, { fino: 1 }); esf(n + '3', t.j2, 0.0076, 0.004, { fino: 1 });
+    cap(n + '3', t.j2, t.j3, 0.0068, 0.0052, 0.004, { fino: 1 });
+    P(n + '3', capsula(sub(t.j3, mul(t.fd, 0.006)), add(add(t.j3, mul(t.fd, 0.018)), mul(b.v, 0.006)), 0.005, 0.001), t.j3, 0.03, 0.002, { mat: 1 });
+  }
+  // pernas: coxa seca, joelho saliente, canela, tornozelo ossudo, pé comprido
+  for (const s of [-1, 1]) {
+    const L = lado(s), p = PE[L];
+    cap('coxa' + L, p.hp, p.kn, 0.058, 0.039, 0.04, { roupa: 0.5 });
+    esf('joelho' + L, p.kn, 0.041, 0.025); eli('joelho' + L, add(p.kn, [0, 0.004, 0.034]), [0.022, 0.026, 0.012], 0.01);
+    cap('joelho' + L, p.kn, p.an, 0.039, 0.026, 0.03);
+    eli('joelho' + L, add(p.kn, [s * 0.006, -0.12, -0.03]), [0.03, 0.09, 0.026], 0.03);
+    for (const sw of [-1, 1]) esf('pe' + L, add(p.an, [sw * 0.022, 0.004, 0]), 0.0135, 0.012);
+    esf('pe' + L, add(p.an, [0, -0.044, -0.03]), 0.03, 0.02);
+    cap('pe' + L, add(p.an, [0, -0.02, 0]), p.bola, 0.031, 0.022, 0.022);
+    for (let k = 0; k < 4; k++) { const ox = s * (-0.016 + k * 0.011); cap('artelhos' + L, add(p.bola, [ox, 0, -0.01]), add(p.ponta, [ox * 1.3, -0.004, -k * 0.012]), 0.0095 - k * 0.001, 0.0062, 0.008); }
+  }
+
+  /* ---------- relevo anatômico (costelas, tendões, pele) e máscaras ---------- */
+  const QUEIMA = [[0.05, 2.066, 0.07, 0.062], [0.036, 1.9, 0.045, 0.058], [0.09, 1.745, 0.06, 0.07], [0.15, 1.63, 0.07, 0.08], [-0.012, 2.168, 0.088, 0.045], [0.034, 2.112, 0.09, 0.032], [0.27, 1.44, 0.03, 0.05]];
+  const queima = (x, y, z) => {
+    let q = 0; for (const [a, b, c, r] of QUEIMA) q += G(Math.hypot(x - a, y - b, z - c), r);
+    return ss(0.3, 0.75, q * (0.65 + 0.7 * fbm(x * 22, y * 22, z * 22)));
+  };
+  const detalhe = (x, y, z) => {
+    let d = fbm(x * 70, y * 70, z * 70) * 0.0011;
+    if (y > 1.3 && y < 1.68 && z > -0.07 && Math.abs(x) > 0.025) {     // costelas descendo para a frente
+      const ry = y + 0.07 * Math.max(0, z) / 0.11;
+      d -= 0.0042 * Math.pow(Math.abs(Math.sin(ry / 0.036 * Math.PI)), 5) * ss(0.025, 0.06, Math.abs(x)) * ss(1.3, 1.36, y);
+    }
+    const q = y > 1.4 ? queima(x, y, z) : 0;
+    if (q > 0.01) d -= q * (0.0018 + 0.0022 * fbm(x * 140, y * 140, z * 140));   // cicatriz queloide
+    return d;
+  };
+  const base = SDF.campo(PARTES, CAV, detalhe);
+
+  /* ---------- regiões e costuras ---------- */
+  const REG = {
+    cabeca: { dentro: (x, y, z) => Math.max(1.905 - y, Math.abs(x) - 0.16, Math.abs(z - 0.02) - 0.17), ext: (x, y, z) => Math.max(1.873 - y, Math.abs(x) - 0.17, Math.abs(z - 0.02) - 0.18), min: [-0.125, 1.862, -0.135], max: [0.125, 2.245, 0.145] }
+  };
+  for (const s of [-1, 1]) {
+    const L = lado(s), b = BR[L], c = add(b.wr, mul(b.d, 0.1));
+    const pts = [sub(b.wr, mul(b.d, 0.042)), add(b.wr, mul(b.d, 0.3))], lo = [1, 1, 1], hi = [-1, -1, -1];
+    for (const p of pts) for (const a of [-0.075, 0.075]) for (const e of [-0.042, 0.042]) { const q = add(add(p, mul(b.w, a)), mul(b.v, e)); for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], q[i]); hi[i] = Math.max(hi[i], q[i]); } }
+    REG['mao' + L] = { dentro: (x, y, z) => Math.max(-((x - b.wr[0]) * b.d[0] + (y - b.wr[1]) * b.d[1] + (z - b.wr[2]) * b.d[2]), Math.hypot(x - c[0], y - c[1], z - c[2]) - 0.25),
+      ext: (x, y, z) => Math.max(-((x - b.wr[0]) * b.d[0] + (y - b.wr[1]) * b.d[1] + (z - b.wr[2]) * b.d[2]) - 0.032, Math.hypot(x - c[0], y - c[1], z - c[2]) - 0.27), min: lo, max: hi };
+    const p = PE[L];
+    REG['pe' + L] = { dentro: (x, y, z) => Math.max(y - 0.175, Math.abs(x - s * 0.115) - 0.12, Math.abs(z - 0.06) - 0.2), ext: (x, y, z) => Math.max(y - 0.207, Math.abs(x - s * 0.115) - 0.13, Math.abs(z - 0.06) - 0.21), min: [s * 0.115 - 0.075, -0.012, -0.1], max: [s * 0.115 + 0.075, 0.222, 0.225] };
+  }
+  const NREG = Object.keys(REG);
+  const corpo = (x, y, z) => { let d = base(x, y, z); for (const k of NREG) d = Math.max(d, -REG[k].dentro(x, y, z)); return d; };
+  const regiao = k => (x, y, z) => Math.max(base(x, y, z) - 0.0016, REG[k].ext(x, y, z));
+
+  /* ---------- atributos por vértice: pesos, cor, superfície ---------- */
+  const NB = bones.length;
+  function atributos(m, sigmaMin) {
+    const n = m.pos.length / 3, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), cor = new Float32Array(n * 3), sup = new Float32Array(n * 4), pul = new Float32Array(n);
+    const acc = new Float32Array(NB);
+    for (let v = 0; v < n; v++) {
+      const x = m.pos[v * 3], y = m.pos[v * 3 + 1], z = m.pos[v * 3 + 2], nx = m.nrm[v * 3], ny = m.nrm[v * 3 + 1], nz = m.nrm[v * 3 + 2];
+      let dmin = 1e9, perto = null;
+      const ds = [];
+      for (const p of base.vizinhas(x, y, z)) {
+        const lb = Math.hypot(x - p.c[0], y - p.c[1], z - p.c[2]) - p.r; if (lb > dmin + 0.06) continue;
+        const d = p.f(x, y, z); ds.push([p, d]); if (d < dmin) { dmin = d; perto = p; }
+      }
+      acc.fill(0); let fino = 0, pulso = 0;
+      for (const [p, d] of ds) {
+        const s = Math.max(p.k * 0.6, sigmaMin), w = Math.exp(-(d - dmin) / s); acc[IDX[p.osso]] += w;
+        if (p.fino) fino = Math.max(fino, p.fino * w); if (p.pulso) pulso = Math.max(pulso, p.pulso * w);
+      }
+      const top = [];
+      for (let b = 0; b < NB; b++) if (acc[b] > 1e-4) top.push([acc[b], b]);
+      top.sort((a, b) => b[0] - a[0]); top.length = Math.min(4, top.length);
+      const tot = top.reduce((a, t) => a + t[0], 0) || 1;
+      top.forEach(([w, b], k) => { si[v * 4 + k] = b; sw[v * 4 + k] = w / tot; });
+      // cavidades escuras pela própria distância (oclusão ambiente amostrada no campo)
+      const a1 = base(x + nx * 0.008, y + ny * 0.008, z + nz * 0.008) / 0.008, a2 = base(x + nx * 0.03, y + ny * 0.03, z + nz * 0.03) / 0.03;
+      const ao = Math.min(1, Math.max(0, 0.3 + 0.35 * a1 + 0.35 * a2));
+      const q = queima(x, y, z), mot = fbm(x * 9 + 3, y * 9, z * 9), liv = ss(0.55, 0.05, y) * 0.8 + (perto && perto.osso.startsWith('dedo') ? 0.35 : 0);
+      let r = 0.37 + 0.05 * mot, g = 0.36 + 0.05 * mot, bl = 0.32 + 0.02 * mot;                   // cinza-esverdeado cadavérico
+      r = r * (1 - 0.18 * liv) + 0.48 * 0.18 * liv; g = g * (1 - 0.26 * liv) + 0.36 * 0.26 * liv; bl = bl * (1 - 0.1 * liv) + 0.5 * 0.1 * liv;   // livores
+      for (const k of ['E', 'D']) { const o = OLHO[k], dd = Math.hypot(x - o[0], y - o[1], z - o[2]); const t = G(dd - 0.022, 0.012) * 0.7; r = r * (1 - t) + 0.5 * t; g = g * (1 - t) + 0.27 * t; bl = bl * (1 - t) + 0.27 * t; }   // olheiras feridas
+      let rough = CRIATURA_CFG.pele.rugosidade, wet = y > 1.95 ? 0.45 : 0.22;
+      const boca = Math.hypot((x + 0.01) / 0.06, (y - 2.052) / 0.02, (z - 0.07) / 0.05) < 1.15 && ao < 0.62;
+      if (q > 0) { const ch = ss(0.65, 0.95, q * fbm(x * 60, y * 60, z * 60) + 0.4 * q); r = r * (1 - q) + (0.6 - 0.4 * ch) * q; g = g * (1 - q) + (0.42 - 0.3 * ch) * q; bl = bl * (1 - q) + (0.4 - 0.28 * ch) * q; rough = rough * (1 - q) + 0.36 * q; wet = Math.max(wet, 0.55 * q); }
+      if (boca) { r = 0.22; g = 0.05; bl = 0.05; rough = 0.22; wet = 0.95; }
+      if (perto && perto.mat === 1) { r = 0.17; g = 0.14; bl = 0.095; rough = 0.3; wet = 0.35; }
+      const k = 0.35 + 0.65 * ao;
+      cor[v * 3] = r * k; cor[v * 3 + 1] = g * k; cor[v * 3 + 2] = bl * k;
+      sup[v * 4] = rough; sup[v * 4 + 1] = wet; sup[v * 4 + 2] = Math.min(1, 0.18 + fino * 0.75); sup[v * 4 + 3] = q;
+      pul[v] = pulso;
+    }
+    return { si, sw, cor, sup, pul };
+  }
+
+  // alvos de forma do rosto: pálpebra esquerda fechando, lábio direito repuxando, espasmo na bochecha
+  function morfos(m) {
+    const n = m.pos.length / 3, lid = new Float32Array(n * 3), rosn = new Float32Array(n * 3), tiq = new Float32Array(n * 3), o = OLHO.E;
+    for (let v = 0; v < n; v++) {
+      const x = m.pos[v * 3], y = m.pos[v * 3 + 1], z = m.pos[v * 3 + 2];
+      const dx = x - o[0], dy = y - o[1], dz = z - o[2], de = Math.hypot(dx, dy, dz);
+      if (dy > -0.002 && dz > -0.006 && de < 0.034) {
+        const f = G(Math.max(0, de - 0.02), 0.008) * ss(-0.002, 0.008, dy), a = -0.95 * f, c = Math.cos(a), s = Math.sin(a);
+        lid[v * 3 + 1] = (dy * c - dz * s) - dy; lid[v * 3 + 2] = (dy * s + dz * c) - dz;
+      }
+      const dm = Math.hypot((x + 0.045) / 0.035, (y - 2.062) / 0.02, (z - 0.075) / 0.04);
+      if (dm < 1.6 && y > 2.052) { const f = G(dm, 0.9); rosn[v * 3] = -0.003 * f; rosn[v * 3 + 1] = 0.006 * f; rosn[v * 3 + 2] = -0.004 * f; }
+      const dt = Math.hypot(x - 0.045, y - 2.092, z - 0.072);
+      if (dt < 0.03) { const f = G(dt, 0.014) * 0.0045; tiq[v * 3] = m.nrm[v * 3] * f; tiq[v * 3 + 1] = m.nrm[v * 3 + 1] * f + 0.001 * f / 0.0045; tiq[v * 3 + 2] = m.nrm[v * 3 + 2] * f; }
+    }
+    return [lid, rosn, tiq];
+  }
+
+  /* ---------- montagem das geometrias ---------- */
+  function juntar(partes, comMorfos) {
+    let nv = 0, ni = 0; for (const p of partes) { nv += p.pos.length / 3; ni += p.idx.length; }
+    const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), cor = new Float32Array(nv * 3), sup = new Float32Array(nv * 4), pul = new Float32Array(nv), si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4), ind = new Uint32Array(ni);
+    const mf = comMorfos ? [0, 1, 2].map(() => new Float32Array(nv * 3)) : null;
+    let ov = 0, oi = 0;
+    for (const p of partes) {
+      const n = p.pos.length / 3;
+      pos.set(p.pos, ov * 3); nor.set(p.nrm, ov * 3); cor.set(p.a.cor, ov * 3); sup.set(p.a.sup, ov * 4); pul.set(p.a.pul, ov); si.set(p.a.si, ov * 4); sw.set(p.a.sw, ov * 4);
+      for (let i = 0; i < p.idx.length; i++) ind[oi + i] = p.idx[i] + ov;
+      if (mf && p.morfos) p.morfos.forEach((m, k) => mf[k].set(m, ov * 3));
+      ov += n; oi += p.idx.length;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(cor, 3));
+    g.setAttribute('aSup', new THREE.BufferAttribute(sup, 4)); g.setAttribute('aPulso', new THREE.BufferAttribute(pul, 1));
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); g.setIndex(new THREE.BufferAttribute(ind, 1));
+    if (mf) { g.morphAttributes.position = mf.map(a => new THREE.BufferAttribute(a, 3)); g.morphTargetsRelative = true; }
+    return g;
+  }
+  function pele(nivel) {
+    const M = CRIATURA_CFG.malha, partes = [];
+    const t0 = performance.now();
+    const mc = SDF.superficie(corpo, [-0.76, 0.12, -0.2], [0.76, 1.86, 0.23], M.corpo[nivel]); mc.a = atributos(mc, 0.009); mc.nome = 'corpo'; partes.push(mc);
+    for (const k of NREG) {
+      const r = REG[k], h = k === 'cabeca' ? M.cabeca[nivel] : k.startsWith('mao') ? M.maos[nivel] : M.pes[nivel];
+      const m = SDF.superficie(regiao(k), r.min, r.max, h); m.a = atributos(m, k === 'cabeca' ? 0.004 : 0.003);
+      if (k === 'cabeca' && nivel === 0) m.morfos = morfos(m);
+      m.nome = k;
+      partes.push(m);
+    }
+    const g = juntar(partes, nivel === 0);
+    g.userData.ms = performance.now() - t0; g.userData.regioes = partes.map(p => p.nome + ':' + p.idx.length / 3).join(' '); return g;
+  }
+
+  /* ---------- camisola hospitalar (casca deslocada do tronco + saia que se abre) ---------- */
+  const ROUPA = PARTES.filter(p => p.roupa === 1);
+  const tronco = SDF.campo(ROUPA, [], null);
+  const camisolaCampo = (x, y, z) => {
+    let d = tronco(x, y, z) - 0.012;
+    if (y < 1.1) { const t = Math.max(0, 1.08 - y), rx = 0.168 + t * 0.15, rz = 0.13 + t * 0.12, e = Math.hypot(x / rx, z / rz); d = SDF.smin(d, (e - 1) * Math.min(rx, rz), 0.05); }
+    return d;
+  };
+  function camisola(nivel) {
+    const m = SDF.superficie(camisolaCampo, [-0.32, 0.6, -0.28], [0.32, 1.74, 0.28], CRIATURA_CFG.malha.camisola[nivel]);
+    const n = m.pos.length / 3, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), cor = new Float32Array(n * 3), pend = new Float32Array(n);
+    for (let v = 0; v < n; v++) {
+      const x = m.pos[v * 3], y = m.pos[v * 3 + 1], z = m.pos[v * 3 + 2];
+      // pesos: tronco pelo osso mais próximo; abaixo do quadril, a saia acompanha um pouco a coxa do mesmo lado
+      let dmin = 1e9, osso = 'quadril'; for (const p of ROUPA) { const d = p.f(x, y, z); if (d < dmin) { dmin = d; osso = p.osso; } }
+      const coxa = Math.min(0.55, Math.max(0, (1.0 - y) / 0.32) * 0.55) * ss(0.0, 0.08, Math.abs(x));
+      si[v * 4] = IDX[osso]; sw[v * 4] = 1 - coxa; si[v * 4 + 1] = IDX[x < 0 ? 'coxaD' : 'coxaE']; sw[v * 4 + 1] = coxa;
+      pend[v] = Math.min(1, Math.max(0, (1.02 - y) / 0.36));
+      const s1 = fbm(x * 7, y * 7, z * 7), s2 = fbm(x * 18 + 4, y * 18, z * 18), suj = ss(1.0, 0.65, y) * 0.5 + (z < 0 ? 0.15 : 0);
+      let r = 0.4 + 0.05 * s1, g = 0.4 + 0.04 * s1, b = 0.34 + 0.03 * s1;
+      const am = ss(0.55, 0.75, s2) * 0.7; r = r * (1 - am) + 0.62 * am; g = g * (1 - am) + 0.52 * am; b = b * (1 - am) + 0.25 * am;        // manchas de formol
+      const sg = ss(0.6, 0.8, fbm(x * 11 + 9, y * 11, z * 11)) * (0.4 + suj); r = r * (1 - sg) + 0.25 * sg; g = g * (1 - sg) + 0.06 * sg; b = b * (1 - sg) + 0.04 * sg;   // sangue seco
+      const k = 1 - suj * 0.45; cor[v * 3] = r * k; cor[v * 3 + 1] = g * k; cor[v * 3 + 2] = b * k;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(m.nrm, 3)); g.setAttribute('color', new THREE.BufferAttribute(cor, 3));
+    g.setAttribute('aPend', new THREE.BufferAttribute(pend, 1)); g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+    return g;
+  }
+
+  /* ---------- acessórios rígidos: coleira, algemas, ataduras, olhos e dentes ---------- */
+  function rigido(geo, osso, cor) {
+    const n = geo.attributes.position.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), c = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { si[i * 4] = IDX[osso]; sw[i * 4] = 1; c[i * 3] = cor[0]; c[i * 3 + 1] = cor[1]; c[i * 3 + 2] = cor[2]; }
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    return geo;
+  }
+  const alinhar = (geo, c, eixo) => { const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...nrm(eixo))); geo.applyQuaternion(q); geo.translate(c[0], c[1], c[2]); return geo; };
+  // raio do membro em torno de um eixo, medido no próprio campo
+  const raioEm = (c, eixo) => { const e = nrm(eixo), t = nrm(cross(e, Math.abs(e[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])); let soma = 0; for (let a = 0; a < 8; a++) { const ang = a / 8 * Math.PI * 2, dir = add(mul(t, Math.cos(ang)), mul(cross(e, t), Math.sin(ang))); let r = 0.005; while (r < 0.12 && base(...add(c, mul(dir, r))) < 0) r += 0.001; soma += r; } return soma / 8; };
+  function anel(c, eixo, larg, folga, osso, seg = 28) {
+    const r = raioEm(c, eixo) + folga, g = new THREE.CylinderGeometry(r, r * 1.02, larg, seg, 2, false), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const k = 1 + (ruido(p.getX(i) * 60, p.getY(i) * 60, p.getZ(i) * 60) * 0.04); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
+    g.computeVertexNormals(); return rigido(alinhar(g, c, eixo), osso, [1, 1, 1]);
+  }
+  function acessorios() {
+    const couro = [], metal = [], gaze = [];
+    couro.push(anel([0, 1.885, 0.019], [0, 1, 0.08], 0.042, 0.0065, 'pescoco2', 36));
+    metal.push(rigido(alinhar(new THREE.TorusGeometry(0.012, 0.0028, 6, 14), [0.0, 1.885, 0.068], [0, 0, 1]), 'pescoco2', [1, 1, 1]));
+    for (const s of [-1, 1]) {
+      const L = lado(s), b = BR[L], c = sub(b.wr, mul(b.d, 0.018));
+      couro.push(anel(c, b.d, 0.046, 0.0065, 'cotovelo' + L));
+      metal.push(rigido(alinhar(new THREE.TorusGeometry(0.011, 0.0026, 6, 14), add(c, mul(b.v, -0.034)), b.v), 'cotovelo' + L, [1, 1, 1]));
+      const p = PE[L];
+      for (let k = 0; k < 3; k++) {
+        const c2 = [p.an[0] + s * 0.002, 0.15 + k * 0.024, p.an[2] + 0.003], g = anel(c2, [rand(-.12, .12), 1, rand(-.15, .15)], 0.026, 0.004 + k * 0.0015, 'joelho' + L, 24);
+        const cc = g.attributes.color; for (let i = 0; i < cc.count; i++) { const sj = 0.55 + 0.35 * Math.random() * 0.3 + (fbm(i * 0.3, k, s) * 0.2); cc.setXYZ(i, 0.78 * sj, 0.74 * sj, 0.62 * sj); }
+        gaze.push(g);
+      }
+    }
+    const juntaG = arr => { const g = mergeGeos(arr); return g; };
+    return { couro: juntaG(couro), metal: juntaG(metal), gaze: juntaG(gaze) };
+  }
+  function mergeGeos(arr) {
+    const attrs = ['position', 'normal', 'uv', 'color', 'skinIndex', 'skinWeight'], out = new THREE.BufferGeometry();
+    const geos = arr.map(g => g.index ? g.toNonIndexed() : g);
+    for (const a of attrs) {
+      if (!geos.every(g => g.attributes[a])) continue;
+      const it = geos[0].attributes[a].itemSize, T = geos[0].attributes[a].array.constructor, tot = geos.reduce((s, g) => s + g.attributes[a].array.length, 0), arrOut = new T(tot);
+      let o = 0; for (const g of geos) { arrOut.set(g.attributes[a].array, o); o += g.attributes[a].array.length; }
+      out.setAttribute(a, new THREE.BufferAttribute(arrOut, it));
+    }
+    return out;
+  }
+  function olhosEDentes() {
+    const olhos = [];
+    for (const k of ['E', 'D']) { const g = new THREE.SphereGeometry(RAIO_OLHO[k], 26, 18); g.translate(...OLHO[k]); olhos.push(rigido(g, 'olho' + k, [1, 1, 1])); }
+    const dentes = [];
+    const fileira = (y, osso, alt, falta, sinal) => {
+      for (let i = 0; i < 14; i++) {
+        if (falta.includes(i)) continue;
+        const x = -0.036 + i * 0.0054 + rand(-0.0006, 0.0006), z = 0.081 - (x * x) * 18 - 0.002, h = alt * rand(0.7, 1.15) * (i === 4 || i === 9 ? 1.25 : 1);
+        const g = new THREE.BoxGeometry(0.0046, h, 0.0042, 1, 2, 1), p = g.attributes.position;
+        for (let j = 0; j < p.count; j++) { const ty = p.getY(j) * sinal; if (ty < 0) { p.setX(j, p.getX(j) * 0.62); p.setZ(j, p.getZ(j) * 0.7); } }
+        g.rotateZ(rand(-0.25, 0.25)); g.rotateX(rand(-0.15, 0.2)); g.rotateY(Math.atan2(x, 0.05));
+        g.translate(x, y - sinal * h * 0.45, z); g.computeVertexNormals();
+        const tom = rand(0.32, 0.6), podre = Math.random() < 0.35 ? 0.4 : 1;
+        dentes.push(rigido(g, osso, [0.82 * tom * podre, 0.74 * tom * podre, 0.52 * tom * podre]));
+      }
+    };
+    fileira(2.0565, 'cabeca', 0.0095, [1, 6, 11, 12, 13], 1);
+    fileira(2.0445, 'mandibula', 0.008, [0, 3, 7, 12, 13], -1);
+    const go = mergeGeos(olhos), gd = mergeGeos(dentes);
+    return { go, gd };
+  }
+
+  /* ---------- criação das malhas ---------- */
+  const MAT = { pele: CRIATURA_MAT.pele(), camisola: CRIATURA_MAT.camisola(), couro: CRIATURA_MAT.couro(), metal: CRIATURA_MAT.metal(), gaze: CRIATURA_MAT.gaze(), olho: CRIATURA_MAT.olho(), dentes: CRIATURA_MAT.dentes() };
+  CRIATURA_MAT.U.uOmbroD.value.set(...BR.D.sh); CRIATURA_MAT.U.uOmbroE.value.set(...BR.E.sh);
+  C.mat = MAT;
+  const skinned = (geo, mat, sombra = true) => {
+    const m = new THREE.SkinnedMesh(geo, mat); m.castShadow = sombra; m.receiveShadow = true; m.frustumCulled = false;
+    C.root.add(m); m.bind(C.esqueleto, new THREE.Matrix4()); C.malhas.push(m); return m;
+  };
+  C.gerar = () => {
+    if (C.pronto) return;
+    const t0 = performance.now();
+    const g0 = pele(0), g1 = pele(1);
+    C.pele = skinned(g0, MAT.pele); C.peleLod = skinned(g1, MAT.pele); C.peleLod.visible = false;
+    C.pele.morphTargetInfluences = [0, 0, 0];
+    const gc = camisola(0); C.camisola = skinned(gc, MAT.camisola.m); C.camisola.customDepthMaterial = MAT.camisola.prof;
+    const ac = acessorios(); skinned(ac.couro, MAT.couro); skinned(ac.metal, MAT.metal, false); skinned(ac.gaze, MAT.gaze);
+    const od = olhosEDentes(); C.olhos = skinned(od.go, MAT.olho, false); skinned(od.gd, MAT.dentes, false);
+    C.tris = [g0, g1].map(g => g.index.count / 3); C.regioes = g0.userData.regioes;
+    C.msGeracao = performance.now() - t0; C.pronto = true;
+  };
+  // brilho refletido dos olhos (enxerga no escuro) — fraco, só quando a lanterna bate no rosto
+  C.eyeGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.glow, color: 0xdfffe8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  C.eyeGlow.scale.set(0.06, 0.022, 1); C.eyeGlow.position.set(0, OLHO.E[1] - BIND.cabeca[1], OLHO.E[2] - BIND.cabeca[2] + 0.02); C.head.add(C.eyeGlow);
+  C.luzNosOlhos = (k, dt) => { CRIATURA_MAT.U.uPupila.value = lerp(CRIATURA_MAT.U.uPupila.value, k > 0 ? 0.35 : 1.15, Math.min(1, dt * 6)); C.eyeGlow.material.opacity = k * 0.22; };
 }
+
+C.gerar();
 // vapor (partículas simples)
 const steam = [];
 for (let i = 0; i < 40; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.glow, color: 0xcfd6d0, transparent: true, opacity: 0, depthWrite: false })); s.visible = false; scene.add(s); steam.push({ s, life: 0, v: new THREE.Vector3() }); }
@@ -2586,7 +3017,7 @@ const AI = {
   // foge correndo para longe do jogador (luz da lanterna ou queimadura do foco)
   flee(dur, fromLight) { if (this.state === 'dying' || this.state === 'dead' || this.state === 'sunwalk') return; this.recoilDur = dur; this.fledLight = !!fromLight; this.lightExp = 0; if (this.checkSpot) closeSpot(this.checkSpot); this.checkSpot = null; this.stalking = false; this.setState('recoil'); },
 
-  setState(s) { if (this.state === s || this.state === 'dying' || this.state === 'dead' || this.state === 'sunwalk') return; this.state = s; this.t = 0; this.path = []; this.pause = 0; if (s === 'chase') { STATS.seen++; } if (s === 'chase') { if (performance.now() / 1000 - this.lastScream > 6) { SFX.scream(1.1); this.lastScream = performance.now() / 1000; } } },
+  setState(s) { if (this.state === s || this.state === 'dying' || this.state === 'dead' || this.state === 'sunwalk') return; if (this.acao !== 'bote') { this.acao = null; this.olharPara = null; } this.faceTarget = null; this.state = s; if (s === 'chase') { this.acao = 'gritar'; setTimeout(() => { if (this.acao === 'gritar') this.acao = null; }, 850); } this.t = 0; this.path = []; this.pause = 0; if (s === 'chase') { STATS.seen++; } if (s === 'chase') { if (performance.now() / 1000 - this.lastScream > 6) { SFX.scream(1.1); this.lastScream = performance.now() / 1000; } } },
   levelMul() { return CFG.creature.levelSpeed[this.level] * (OPT.hard ? 1.12 : 1); },
   goTo(v, avoid = true) { const [sx, sz] = cellOf(this.pos), [tx, tz] = cellOf(v); this.path = astar(sx, sz, tx, tz, avoid) || []; this.target = v.clone(); },
   hear(pos, radius, prio) {
@@ -2595,11 +3026,12 @@ const AI = {
     const walls = wallsBetween(this.pos.x, this.pos.z, pos.x, pos.z, 4);
     const eff = radius * CFG.creature.levelHear[this.level] * (OPT.hard ? 1.25 : 1) * Math.pow(0.6, walls);
     if (d > eff) return;
-    if (this.state === 'chase') return;
+    IA.lembrarSom(pos, radius, prio);
+    if (this.state === 'chase' || ['observe', 'peek', 'withdraw', 'cross'].includes(this.state)) return;
     this.lastKnown = pos.clone();
     if (prio >= 3) { this.setState('hunt'); this.goTo(pos, false); this.searchPts = []; return; }
     if (prio >= 2 || this.state === 'investigate' || this.state === 'hunt' || this.state === 'search') { this.setState('hunt'); this.goTo(pos); this.searchPts = []; return; }
-    this.setState('investigate'); this.goTo(pos);
+    if (this.state === 'patrol' || this.state === 'cooldown' || this.state === 'stalk') IA.iniciarEscutar(this, pos); else { this.setState('investigate'); this.goTo(pos); }
   },
   headPos(out) { return C.head.getWorldPosition(out); },
 
@@ -2620,7 +3052,7 @@ const AI = {
     if (!los(hp, eye)) return;
     this.canSee = true;
     const rate = d < 6 ? 140 : lerp(90, 25, (d - 6) / 19);
-    this.suspicion = Math.min(100, this.suspicion + rate * dt);
+    this.suspicion = Math.min(100, this.suspicion + rate * dt * IA.fatorVisao(dot));
   },
 
   update(dt) {
@@ -2635,10 +3067,8 @@ const AI = {
     if (pd < 15) this.sinceNear = 0; else this.sinceNear += dt;
 
     // transições por visão
-    if (this.canSee && this.state !== 'chase' && this.state !== 'recoil') {
-      if (this.suspicion >= 100 || pd < 5 || (this.suspicion >= 70 && this.state !== 'patrol')) this.setState('chase');
-      else if (this.suspicion >= 30 && (this.state === 'patrol')) { this.setState('investigate'); this.goTo(P.pos); }
-    }
+    IA.lembrar(dt);
+    IA.reagirVisao(this, pd);
     if (this.ignition && this.state !== 'recoil' && this.state !== 'chase') this.setState('chase');
 
     const sp = CFG.creature; let speed = 0; const lvl = this.levelMul();
@@ -2683,11 +3113,11 @@ const AI = {
           } else if (nxt) { this.goTo(nxt); this.pause = rand(0.6, 1.8); }
           else { this.pause = 1.5; this.searchPts = buildSearch(this.lastKnown || this.pos); }
         }
-        if (this.t > sp.searchTime + this.level * 5 && !this.checkSpot) { this.setState('patrol'); this.awayUntil = performance.now() / 1000 + 40; }
+        if (this.t > sp.searchTime + this.level * 5 && !this.checkSpot) IA.iniciarEsfriar(this);
         break;
       }
       case 'chase': {
-        speed = sp.chase;
+        speed = IA.velocidadePerseguicao(this, dt);
         // se o jogador se escondeu na frente dele, vai até o esconderijo
         if (P.hidden) {
           if (this.seenEnter === P.hidden) {
@@ -2709,22 +3139,23 @@ const AI = {
           if (this.stalkT > 2 && Math.random() < dt * 0.3) SFX.scream(0.8);
           if (this.stalkT > 7) { this.stalkT = 0; this.stalking = false; this.setState('search'); this.searchPts = buildSearch(this.pos); }
         } else this.stalkT = 0;
-        if (this.lastSeenT > sp.lostTime && !this.ignition && !this.stalking) { this.setState('search'); this.searchPts = buildSearch(this.lastKnown || this.pos); }
+        if (this.lastSeenT > CRIATURA_CFG.ia.perdeVista && !this.ignition && !this.stalking) { this.setState('search'); this.searchPts = buildSearch(this.lastKnown || this.pos); }
         break;
       }
       case 'recoil': {
-        speed = sp.recoil;
+        speed = sp.recoil; this.acao = this.t < 1.1 ? 'recuo' : null;
         const dur = this.ignition ? 3.5 : this.recoilDur;
         // chegou ao destino e ainda está fugindo: escolhe outro ponto mais longe e escuro
         if (!this.path.length && this.t < dur - 0.8) { this.pathT -= dt; if (this.pathT <= 0) { this.pathT = 0.4; this.goTo(fleeTarget(), false); } }
         if (this.t > dur) {
           this.lastKnown = P.pos.clone();
           if (this.ignition) this.setState('chase');
-          else if (this.fledLight) { this.setState('patrol'); this.awayUntil = performance.now() / 1000 + sp.fleeAway; this.suspicion = 0; }
+          else if (this.fledLight) IA.iniciarEsfriar(this);
           else { this.setState('search'); this.searchPts = buildSearch(this.lastKnown); }
         }
         break;
       }
+      default: if (IA.ESTADOS[this.state]) speed = IA.ESTADOS[this.state].call(this, dt, sp);
     }
     // modificadores de velocidade: escuro, luz, feixe no corpo, nível
     const L = lightAt(this.pos);
@@ -2733,6 +3164,7 @@ const AI = {
     speed *= lightMul * lvl * this.slow;
     this.speed = lerp(this.speed, speed, Math.min(1, dt * 5));
     this.move(dt);
+    IA.antiTravamento(this, dt);
 
     // contato = morte
     if (!P.hidden && !P.dead && this.state !== 'recoil' && this.grace <= 0 && pd < CFG.creature.killDist) killPlayer('grab');
@@ -2745,9 +3177,10 @@ const AI = {
       if (d < 0.25) this.path.shift();
       else {
         const step = Math.min(d, this.speed * dt); this.pos.x += dx / d * step; this.pos.z += dz / d * step;
-        const want = Math.atan2(dx, dz); this.yaw = angLerp(this.yaw, want, Math.min(1, dt * 7));
+        const want = this.faceTarget ? Math.atan2(this.faceTarget.x - this.pos.x, this.faceTarget.z - this.pos.z) : Math.atan2(dx, dz); this.yaw = angLerp(this.yaw, want, Math.min(1, dt * 7));
       }
-    } else if (this.state === 'chase' || this.state === 'hunt') {
+    } else if (this.faceTarget) this.yaw = angLerp(this.yaw, Math.atan2(this.faceTarget.x - this.pos.x, this.faceTarget.z - this.pos.z), Math.min(1, dt * 2.5));
+    else if (this.state === 'chase' || this.state === 'hunt') {
       const want = Math.atan2(P.pos.x - this.pos.x, P.pos.z - this.pos.z); if (this.canSee || this.stalking) this.yaw = angLerp(this.yaw, want, Math.min(1, dt * 5));
     }
   }
@@ -2778,11 +3211,12 @@ function choosePatrol() {
     if (now < AI.awayUntil) s += Math.min(dp, 40) / 20;
     if (rg === 'corredor') s += 0.6;
     if (PROG.ch >= 2 && EAST.has(rg)) s += 1.1;
+    s += IA.pesoPatrulha(c, rg);
     if (s > bs) { bs = s; best = c; }
   }
   return best || center(5, 14);
 }
-function buildSearch(v) { const pts = []; const n = 3 + ((Math.random() * 3) | 0); for (let i = 0; i < n; i++) { const c = randomCellNear(v, 10); if (c) pts.push(c); if (i === 1) pts.push('spot'); } return pts; }
+function buildSearch(v) { return IA.pontosBusca(v); }
 function nearestSpot(v, r) { let best = null, bd = r; for (const s of hideSpots) { const c = center(s.x, s.z); const d = Math.hypot(c.x - v.x, c.z - v.z) + wallsBetween(c.x, c.z, v.x, v.z, 2) * 10; if (d < bd && Math.random() < 0.85) { bd = d; best = s; } } return best; }
 function spotFront(s) { const c = center(s.x, s.z); const fx = s.x + Math.round(s.face.x), fz = s.z + Math.round(s.face.z); if (inb(fx, fz) && !blocked[idx(fx, fz)]) return center(fx, fz); const n = nearestFree(s.x, s.z); return n ? center(n[0], n[1]) : c; }
 function fleeTarget() {
@@ -2798,54 +3232,870 @@ function animOpenSpot(s, t) { if (s.type === 'locker' && s.door) { s.door.rotati
 function closeSpot(s) { if (s.type === 'locker' && s.door) { s.door.rotation.y = 0; s.door.position.x = 0; } }
 
 /* ---------------------------------------------------------------
-   ANIMAÇÃO PROCEDURAL DA CRIATURA
+   CRIATURA · som espacial
+   Passos de carne descalça no ponto exato do pé, respiração irregular (gravada),
+   estalos de articulação nos espasmos, unhas raspando a parede, sussurros raros.
+   Abafamento por paredes, variação de tom/volume e silêncio absoluto nas aparições.
    --------------------------------------------------------------- */
-function animateCreature(dt, time) {
-  const st = AI.state, a = AI.anim;
-  const recoil = st === 'recoil', chase = (st === 'chase' && AI.speed > 2.5) || (recoil && AI.t > 0.6 && AI.speed > 2);
-  const burning = AI.burnAcc > 0.05 || (recoil && AI.t < 0.9);
-  const tLean = chase ? 1.12 : recoil ? 0.9 : st === 'patrol' ? 0.38 : 0.55;
-  const tHip = chase ? 0.92 : recoil ? 1.0 : 1.22;
-  a.lean = lerp(a.lean, tLean, dt * 4); a.hipY = lerp(a.hipY, tHip, dt * 4);
-  a.burn = lerp(a.burn, burning ? 1 : 0, dt * 8);
-  const spd = AI.speed; AI.phase += dt * (chase ? spd * 2.1 : spd * 3.2);
-  const ph = AI.phase, sw = Math.min(1, spd / 1.5);
-  C.root.position.set(AI.pos.x, AI.state === 'dying' && AI.dyingKind === 'peace' ? C.root.position.y : 0, AI.pos.z); C.root.rotation.y = AI.yaw;
-  C.hips.position.y = a.hipY + Math.abs(Math.sin(ph)) * 0.05 * sw;
-  C.spine.rotation.x = a.lean + Math.sin(ph * 2) * 0.04 * sw;
-  C.spine.rotation.z = Math.sin(ph) * 0.06 * sw;
-  // cabeça: compensa a inclinação para olhar à frente; tremores; vira para ouvir
-  const look = (st === 'investigate' || st === 'search' || st === 'hunt') && spd < 0.5 ? Math.sin(time * 1.4) * 1.1 : 0;
-  C.neck.rotation.x = -a.lean * 0.75 - a.burn * 0.6;
-  C.head.rotation.y = look + (Math.random() - 0.5) * 0.04;
-  C.head.rotation.z = 0.32 * (st === 'patrol' ? 1 : 0.3) + Math.sin(time * 0.7) * 0.08 + (Math.random() - .5) * 0.03 + a.burn * Math.sin(time * 40) * 0.12;
-  C.head.rotation.x = a.burn * -0.3;
-  a.jaw = lerp(a.jaw, (chase ? 0.55 : 0.12) + a.burn * 0.6 + (AI.stalking ? 0.5 : 0), dt * 6);
-  C.jaw.rotation.x = a.jaw;
-  // pernas
-  C.legs.forEach((l, i) => { const p = ph + (i ? Math.PI : 0); l.th.rotation.x = Math.sin(p) * (chase ? 0.85 : 0.45) * sw - (chase ? 0.4 : 0); l.knee.rotation.x = Math.max(0, -Math.sin(p)) * (chase ? 1.4 : 0.8) * sw + (chase ? 0.5 : 0.05); });
-  // braços: pendurados / galope / cobrindo o rosto
-  C.arms.forEach((ar, i) => {
-    const p = ph + (i ? 0 : Math.PI);
-    let sx = chase ? -(a.lean + 0.25) + Math.sin(p) * 0.75 : Math.sin(p) * 0.25 * sw + 0.05;
-    let el = chase ? -0.15 + Math.max(0, Math.sin(p)) * -0.5 : -0.12;
-    sx = lerp(sx, -a.lean - 2.5, a.burn); el = lerp(el, -1.9, a.burn);
-    ar.sh.rotation.x = sx; ar.sh.rotation.z = ar.s * (0.12 + a.burn * 0.35); ar.el.rotation.x = el;
-  });
-  C.straps.forEach((s, i) => { s.rotation.x = Math.sin(time * 2 + i) * 0.15 - AI.anim.lean * 0.3; });
-  // nas galerias ele rasteja de quatro, braços na frente
-  { const rg = regionAt(...cellOf(AI.pos)); a.crawl = lerp(a.crawl || 0, UNDER.has(rg) && rg !== 'patio' && st !== 'sunwalk' && st !== 'dying' ? 1 : 0, dt * 3); }
-  if (a.crawl > 0.02) {
-    const k = a.crawl;
-    C.hips.position.y = lerp(C.hips.position.y, 0.7 + Math.abs(Math.sin(ph)) * 0.04 * sw, k); C.spine.rotation.x = lerp(C.spine.rotation.x, 1.38, k); C.neck.rotation.x = lerp(C.neck.rotation.x, -1.2, k);
-    C.arms.forEach((ar, i) => { const p = ph + (i ? 0 : Math.PI); ar.sh.rotation.x = lerp(ar.sh.rotation.x, -1.55 + Math.sin(p) * 0.5 * sw, k); ar.el.rotation.x = lerp(ar.el.rotation.x, -0.3 + Math.max(0, Math.sin(p)) * -0.45 * sw, k); });
-    C.legs.forEach((l, i) => { const p = ph + (i ? Math.PI : 0); l.th.rotation.x = lerp(l.th.rotation.x, -1.0 + Math.sin(p) * 0.4 * sw, k); l.knee.rotation.x = lerp(l.knee.rotation.x, 1.6 + Math.max(0, -Math.sin(p)) * 0.4 * sw, k); });
+const CRIATURA_AUDIO = (() => {
+  const SILENCIOSO = ['observe', 'peek', 'stalk', 'withdraw', 'cross'];
+  const E = { silencioAte: 0, raspar: 0 };
+  const ok = () => A.ctx && CFG.monster && C.root.visible && !P.dead;
+  const paredes = p => wallsBetween(camera.position.x, camera.position.z, p.x, p.z, 3);
+  const quieto = () => SILENCIOSO.includes(AI.state) || ANIM.S.congelado > 0 || IA.agora() < E.silencioAte;
+  function tocar(buf, pos, gain, rate, verb = 0.35) {
+    const w = paredes(pos), g = gain * Math.pow(0.42, w);
+    if (g < 0.01) return; playBuf(buf, { pos, gain: g, rate, verb, ref: 2.2, dark: w ? 900 / w : undefined });
   }
-  if (!CFG.monster) { C.root.visible = false; return; }   // monstro desligado: nunca aparece nem faz passos
-  // passos audíveis
-  const stepPh = Math.floor(ph / Math.PI);
-  if (stepPh !== AI.lastStepPhase && spd > 0.3) { AI.lastStepPhase = stepPh; SFX.cStep(chase); }
-}
+  function passo(marcha, pos, tipo) {
+    if (!ok() || !A.steps || !A.steps.flesh) return;
+    const furtivo = marcha === 'espreitar' || IA.VARIANTE.nome === 'furtivo' && AI.state !== 'chase';
+    const g = (marcha === 'galope' || marcha === 'correr' ? 0.85 : marcha === 'rastejar' ? 0.35 : furtivo ? 0.08 : 0.32) * (tipo === 'mao' ? 0.7 : 1) * rand(0.8, 1.1);
+    tocar(pick(A.steps.flesh), V3(pos.x, 0.1, pos.z), g, rand(0.78, 0.95) * (tipo === 'mao' ? 1.15 : 1));
+    if (marcha === 'galope' && tipo === 'mao' && Math.random() < 0.5) spatialOneShot(V3(pos.x, 0.1, pos.z), p => burst({ f: rand(2500, 4000), q: 8, peak: 0.12, d: 0.04, dest: p }));   // garras no piso
+  }
+  const passoEm = (pos, g) => { if (A.ctx && A.steps && A.steps.flesh) tocar(pick(A.steps.flesh), V3(pos.x, 0.1, pos.z), g * rand(0.8, 1.1), rand(0.8, 0.92), 0.6); };
+  function estalo(pos) {
+    if (!ok() || pos.distanceTo(camera.position) > 14) return;
+    const n = 2 + (Math.random() * 3 | 0);
+    spatialOneShot(pos, p => { for (let i = 0; i < n; i++) setTimeout(() => burst({ f: rand(1800, 3800), q: rand(5, 10), peak: rand(0.08, 0.2), a: 0.001, d: rand(0.015, 0.04), dest: p }), i * rand(25, 70)); });
+  }
+  function respiracao(inspira, agito) {
+    if (!ok() || quieto()) return;
+    const buf = inspira ? A.sfx_inspira : A.sfx_expira;
+    if (!buf || Math.random() < (agito > 0.6 ? 0.15 : 0.45)) return;   // pula respirações: o ritmo fica irregular
+    tocar(buf, C.head.getWorldPosition(V3()), (0.16 + agito * 0.35) * rand(0.7, 1.1), rand(0.78, 0.92) * (1 + agito * 0.12), 0.5);
+  }
+  const voz = (pos, nome, g) => { if (A.ctx && A[nome]) tocar(A[nome], V3(pos.x, 1.6, pos.z), g, rand(0.88, 1), 0.7); };
+  function silencio() { E.silencioAte = IA.agora() + 3; if (A.ctx) { A.growlG.gain.cancelScheduledValues(A.ctx.currentTime); A.growlG.gain.setValueAtTime(0, A.ctx.currentTime); A.dragG.gain.setValueAtTime(0, A.ctx.currentTime); } }
+  // multiplica o rosnado contínuo e controla o raspar das unhas na parede
+  function atualizar(dt) {
+    if (!A.ctx) return;
+    const raspa = Math.max(ANIM.S.paredeK[0], ANIM.S.paredeK[1]) * Math.min(1, ANIM.S.v / 1.5);
+    E.raspar += (raspa - E.raspar) * Math.min(1, dt * 6);
+    const d = AI.pos.distanceTo(camera.position);
+    A.dragG.gain.setTargetAtTime(quieto() ? 0 : E.raspar * 0.32 * Math.max(0, 1 - d / 16) * Math.pow(0.45, paredes(AI.pos)), A.ctx.currentTime, 0.08);
+  }
+  const fatorRosnado = () => quieto() ? 0 : 1;
+  return { passo, passoEm, estalo, respiracao, voz, silencio, atualizar, fatorRosnado, E };
+})();
+
+/* ---------------------------------------------------------------
+   CRIATURA · inteligência: percepção, memória, estados novos e perseguição
+   Estende a máquina de estados original (patrol, investigate, hunt, search,
+   chase, recoil) com: listen, observe, peek, stalk, withdraw, cross, cooldown.
+   Ele só sabe o que viu, ouviu ou lembra — nunca a posição real do jogador.
+   --------------------------------------------------------------- */
+const IA = (() => {
+  const CI = CRIATURA_CFG.ia, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+  const agora = () => performance.now() / 1000;
+
+  /* ---------- memória ---------- */
+  const MEM = {
+    visto: null,                 // { pos, vel, t } — última vez que o viu
+    sons: [],                    // { pos, t, raio, prio, tipo }
+    esconderijos: new Map(),     // spot → { t, achou }
+    visitas: new Map(),          // bloco 6x6 células → instante da última passagem (memória longa)
+    encontros: 0, ultimoEncontro: -999, ultimoObservar: -999, ultimaPerseguicao: -999
+  };
+  let pAnt = V(), vJog = V();
+  function lembrar(dt) {
+    vJog.copy(P.pos).sub(pAnt).divideScalar(Math.max(dt, 1e-3)); pAnt.copy(P.pos);
+    if (AI.canSee) MEM.visto = { pos: P.pos.clone(), vel: vJog.clone().setY(0), t: agora() };
+    const [x, z] = cellOf(AI.pos); MEM.visitas.set(((x / 6) | 0) + ',' + ((z / 6) | 0), agora());
+    const t = agora(); MEM.sons = MEM.sons.filter(s => t - s.t < 40);
+  }
+  const lembrarSom = (pos, raio, prio) => { MEM.sons.push({ pos: pos.clone(), t: agora(), raio, prio }); if (MEM.sons.length > 24) MEM.sons.shift(); };
+
+  /* ---------- percepção ---------- */
+  // fator que multiplica o ganho de suspeita: movimento, postura, periferia do campo de visão
+  function fatorVisao(dot) {
+    const vel = Math.hypot(vJog.x, vJog.z), mov = vel > 3.5 ? 1.5 : vel > 0.6 ? 1 : 0.5, postura = P.crouch ? 0.7 : 1;
+    const periferia = 0.35 + 0.65 * Math.max(0, Math.min(1, (dot - Math.cos(CRIATURA_CFG.ia.fov || 1.1)) / (1 - Math.cos(1.1))));
+    return mov * postura * periferia * (VARIANTE.nome === 'agressivo' ? 1.5 : 1);
+  }
+  // o jogador consegue ver este ponto? (cone da câmera + linha de visão até cabeça e tronco)
+  function visivel(pos, margem = 0.15) {
+    const cam = camera.position;
+    for (const h of [1.2, 1.7]) {
+      const p = V(pos.x, h, pos.z), ndc = p.clone().project(camera);
+      if (ndc.z < 1 && Math.abs(ndc.x) < 1 + margem && Math.abs(ndc.y) < 1 + margem && wallsBetween(cam.x, cam.z, p.x, p.z, 1) === 0) return true;
+    }
+    return false;
+  }
+  const livre = c => { const [x, z] = cellOf(c); return inb(x, z) && !blocked[idx(x, z)] && regionOpen(regionAt(x, z)); };
+  function celulaOculta(perto, rMin, rMax, filtro) {
+    for (let k = 0; k < 60; k++) {
+      const a = rand(0, Math.PI * 2), r = rand(rMin, rMax), c = center(...cellOf(V(perto.x + Math.cos(a) * r, 0, perto.z + Math.sin(a) * r)));
+      if (!livre(c) || visivel(c, 0.3) || c.distanceTo(P.pos) < 7) continue;
+      if (filtro && !filtro(c)) continue;
+      return c;
+    }
+    return null;
+  }
+  // teletransporte só acontece quando nem a origem nem o destino estão à vista do jogador
+  function teleportar(ai, c) { if (visivel(ai.pos, 0.3) || visivel(c, 0.3)) return false; ai.pos.copy(c); ai.path = []; return true; }
+
+  /* ---------- variantes de comportamento ---------- */
+  const VARIANTE = { nome: 'observador', territorio: null };
+  function sortearVariante() {
+    const tab = { ...CRIATURA_CFG.variantes[Math.min(4, Math.max(1, PROG.ch))] };
+    if (OPT.hard) tab.agressivo += 0.3;
+    let tot = 0; for (const k in tab) tot += tab[k]; let r = Math.random() * tot;
+    for (const k in tab) { r -= tab[k]; if (r <= 0) { VARIANTE.nome = k; break; } }
+    VARIANTE.territorio = VARIANTE.nome === 'territorial' ? regionAt(...cellOf(AI.pos)) : null;
+    return VARIANTE.nome;
+  }
+
+  /* ---------- reação ao ver o jogador (substitui a transição direta para a perseguição) ---------- */
+  function reagirVisao(ai, pd) {
+    if (!ai.canSee || ['chase', 'recoil', 'observe', 'peek', 'withdraw', 'cross'].includes(ai.state)) return;
+    if (ai.state === 'cooldown' && pd > 6) return;
+    const v = VARIANTE.nome, limite = v === 'observador' ? 6 : v === 'agressivo' ? 9.5 : 7.5;
+    const invadiu = v === 'territorial' && VARIANTE.territorio === P.region;
+    if (ai.suspicion >= 100 || pd < limite || invadiu || (ai.suspicion >= 70 && ai.state !== 'patrol')) {
+      const podeObservar = !ai.ignition && agora() - MEM.ultimoObservar > 28 && pd > limite && !invadiu;
+      if (podeObservar && (v === 'observador' ? 0.7 : v === 'imprevisivel' || v === 'furtivo' ? 0.45 : 0.1) > Math.random()) { iniciarObservar(ai); return; }
+      ai.setState('chase'); return;
+    }
+    if (ai.suspicion >= 30 && (ai.state === 'patrol' || ai.state === 'stalk')) { ai.setState('investigate'); ai.goTo(P.pos); }
+  }
+
+  /* ---------- estados ---------- */
+  function iniciarEscutar(ai, pos) { ai.setState('listen'); ai.ouvir = pos.clone(); ai.olharPara = V(pos.x, 1.4, pos.z); ai.acao = 'escutar'; ai.durEstado = rand(...CI.escutar); }
+  function iniciarObservar(ai, alvoParado) { ai.setState('observe'); ai.acao = null; ai.olharPara = null; ai.durEstado = rand(...CI.observar); ai.encarado = 0; MEM.ultimoObservar = agora(); if (alvoParado) ai.goTo(alvoParado); }
+  function iniciarEsfriar(ai) { ai.setState('cooldown'); ai.durEstado = rand(...CI.esfriar); ai.awayUntil = agora() + ai.durEstado; ai.suspicion = 0; MEM.ultimaPerseguicao = agora(); }
+  function iniciarRecuar(ai) { ai.setState('withdraw'); ai.acao = null; const alvo = celulaOculta(ai.pos, 4, 12, c => wallsBetween(c.x, c.z, P.pos.x, P.pos.z, 1) > 0); ai.goTo(alvo || fleeTarget(), false); ai.faceTarget = P.pos; ai.durEstado = 9; }
+
+  const ESTADOS = {
+    // parado, cabeça tombada na direção do som; depois investiga
+    listen(dt, sp) {
+      if (this.t > this.durEstado) { const p = this.ouvir; this.setState('investigate'); this.goTo(p); }
+      return 0;
+    },
+    // aparição: parado, encarando; foge para o escuro se for encarado demais, iluminado ou se aproximarem
+    observe(dt, sp) {
+      if (this.path.length) { this.faceTarget = null; return sp.patrol * 0.8; }
+      this.faceTarget = P.pos;
+      const pd = Math.hypot(P.pos.x - this.pos.x, P.pos.z - this.pos.z);
+      if (visivel(this.pos, 0)) this.encarado += dt; else this.encarado = Math.max(0, this.encarado - dt * 0.5);
+      const iluminado = this.lightExp > 0.05 || fl.focus;
+      if (pd < CI.aproximacaoMin || (iluminado && pd < 12)) {
+        if (VARIANTE.nome !== 'observador' && TENSAO.v > 0.5 && Math.random() < 0.5) { this.setState('chase'); return 0; }
+        iniciarRecuar(this); return 0;
+      }
+      if (this.encarado > CI.olharMax || this.t > this.durEstado) { iniciarRecuar(this); return 0; }
+      return 0;
+    },
+    // só a cabeça e o ombro aparecem pela borda da parede
+    peek(dt, sp) {
+      this.faceTarget = P.pos; this.acao = 'espiar';
+      if (visivel(this.pos, 0)) this.encarado += dt;
+      const pd = Math.hypot(P.pos.x - this.pos.x, P.pos.z - this.pos.z);
+      if (this.encarado > 1.4 || pd < CI.aproximacaoMin || this.t > this.durEstado || this.lightExp > 0.05) { this.acao = null; iniciarRecuar(this); }
+      return 0;
+    },
+    // segue o jogador de longe, fora da linha de visão, em silêncio
+    stalk(dt, sp) {
+      this.pathT -= dt;
+      if (this.pathT <= 0) {
+        this.pathT = 1.2;
+        const atras = P.pos.clone().addScaledVector(V(Math.sin(P.yaw), 0, Math.cos(P.yaw)), 10);
+        const c = celulaOculta(atras, 0, 5) || celulaOculta(P.pos, 10, 16);
+        if (c) this.goTo(c);
+      }
+      const pd = Math.hypot(P.pos.x - this.pos.x, P.pos.z - this.pos.z);
+      if (visivel(this.pos, 0) && pd < 16) { iniciarObservar(this); return 0; }
+      if (this.t > 35) { this.setState('patrol'); }
+      return sp.investigate * 0.85;
+    },
+    // recua devagar de costas para a escuridão; fora de vista, some
+    withdraw(dt, sp) {
+      this.faceTarget = P.pos;
+      if (!this.path.length || this.t > this.durEstado) {
+        if (!visivel(this.pos, 0.2)) { const c = celulaOculta(P.pos, 22, 40); if (c && teleportar(this, c)) CRIATURA_AUDIO.silencio(); }
+        this.faceTarget = null; iniciarEsfriar(this); return 0;
+      }
+      return 1.25;
+    },
+    // vulto atravessando uma passagem ao longe
+    cross(dt, sp) {
+      this.faceTarget = null;
+      if (!this.path.length) { if (!visivel(this.pos, 0.2)) { const c = celulaOculta(P.pos, 24, 40); if (c) teleportar(this, c); } iniciarEsfriar(this); return 0; }
+      return 4.6;
+    },
+    // calmaria depois de um encontro: anda longe, devagar, sem caçar
+    cooldown(dt, sp) {
+      if (!this.path.length) { if (this.pause > 0) { this.pause -= dt; return 0; } this.goTo(choosePatrol()); this.pause = rand(1, 3); }
+      if (this.t > this.durEstado) { this.setState('patrol'); sortearVariante(); }
+      return sp.patrol * 0.85;
+    }
+  };
+
+  /* ---------- perseguição dinâmica ---------- */
+  const PER = { v: 0, surto: 0, proxSurto: 4, t: 0 };
+  function velocidadePerseguicao(ai, dt) {
+    const c = CI.perseguicao;
+    if (ai.t < dt * 1.5) { PER.v = Math.max(ai.speed, 1.5); PER.t = 0; PER.proxSurto = rand(...c.surtoIntervalo); MEM.encontros++; MEM.ultimoEncontro = agora(); }
+    PER.t += dt; PER.proxSurto -= dt;
+    if (PER.proxSurto <= 0) { PER.surto = c.surtoDur; PER.proxSurto = rand(...c.surtoIntervalo); }
+    PER.surto = Math.max(0, PER.surto - dt);
+    let alvo = c.base * (VARIANTE.nome === 'agressivo' ? 1.05 : 1);
+    for (const [t, f] of c.cansaco) if (PER.t > t) alvo = c.base * f;
+    if (PER.surto > 0) alvo *= c.surto;
+    // freia nas curvas do caminho
+    if (ai.path.length > 2) {
+      const a = center(ai.path[0] % W, (ai.path[0] / W) | 0), b = center(ai.path[2] % W, (ai.path[2] / W) | 0);
+      const d1 = a.clone().sub(ai.pos).setY(0).normalize(), d2 = b.clone().sub(a).setY(0).normalize();
+      alvo *= 1 - c.curva * (1 - Math.max(0, d1.dot(d2))) * 0.5;
+    }
+    const pd = Math.hypot(P.pos.x - ai.pos.x, P.pos.z - ai.pos.z);
+    if (pd < 2.6 && ai.canSee) alvo *= c.bote;
+    PER.v += Math.sign(alvo - PER.v) * Math.min(Math.abs(alvo - PER.v), c.aceleracao * dt);
+    return PER.v;
+  }
+
+  /* ---------- busca e patrulha com memória ---------- */
+  function pontosBusca(v) {
+    const pts = [], m = MEM.visto, base = v.clone();
+    // onde ele provavelmente foi: última posição + direção em que corria
+    if (m && agora() - m.t < 12 && m.vel.lengthSq() > 0.2) {
+      for (const s of [1.5, 3.5]) { const c = m.pos.clone().addScaledVector(m.vel, s); const cc = center(...cellOf(c)); if (livre(cc)) pts.push(cc); }
+    }
+    for (let i = 0; i < 2 + ((Math.random() * 2) | 0); i++) { const c = randomCellNear(base, 9); if (c) pts.push(c); }
+    pts.splice(1, 0, 'spot');
+    // um ruído recente por perto também entra na busca
+    const som = MEM.sons.filter(s => agora() - s.t < 15 && s.pos.distanceTo(base) < 14).pop(); if (som) pts.push(som.pos.clone());
+    return pts;
+  }
+  function pesoPatrulha(c, rg) {
+    let s = 0;
+    const [x, z] = cellOf(c), t = MEM.visitas.get(((x / 6) | 0) + ',' + ((z / 6) | 0));
+    s += t ? Math.min(1.2, (agora() - t) / 90) : 1.2;                                     // prefere lugares onde não esteve
+    for (const so of MEM.sons) if (so.pos.distanceTo(c) < 10) s += 0.4 * Math.max(0, 1 - (agora() - so.t) / 40);
+    if (VARIANTE.nome === 'territorial' && VARIANTE.territorio) s += rg === VARIANTE.territorio ? 2.5 : -2;
+    if (VARIANTE.nome === 'furtivo') s += (1 - lightGrid[idx(x, z)]) * 1.5;
+    return s;
+  }
+
+  /* ---------- detecção de travamento ---------- */
+  const TRAVA = { ref: V(), t: 0 };
+  function antiTravamento(ai, dt) {
+    if (!ai.path.length || ai.speed < 0.3) { TRAVA.t = 0; TRAVA.ref.copy(ai.pos); return; }
+    TRAVA.t += dt;
+    if (TRAVA.t > CI.travado) {
+      if (ai.pos.distanceTo(TRAVA.ref) < 0.25) {
+        const alvo = ai.target ? ai.target.clone() : choosePatrol();
+        const [cx, cz] = cellOf(ai.pos);
+        if (blocked[idx(cx, cz)]) { const n = nearestFree(cx, cz); if (n) ai.pos.copy(center(...n)); }
+        ai.goTo(alvo, false); if (!ai.path.length) ai.goTo(choosePatrol());
+        IA.travamentos++;
+      }
+      TRAVA.t = 0; TRAVA.ref.copy(ai.pos);
+    }
+  }
+
+  return { MEM, VARIANTE, ESTADOS, PER, lembrar, lembrarSom, fatorVisao, visivel, celulaOculta, teleportar, sortearVariante, reagirVisao, iniciarEscutar, iniciarObservar, iniciarEsfriar, iniciarRecuar, velocidadePerseguicao, pontosBusca, pesoPatrulha, antiTravamento, travamentos: 0, agora };
+})();
+
+/* ---------------------------------------------------------------
+   CRIATURA · diretor de tensão
+   Ritmo: calma → construção (sinais e aparições) → pico (caçada/perseguição) → alívio.
+   As aparições usam a geometria real do mapa: ele surge de um ponto fora da vista,
+   fica parado no fim do corredor, espia pela borda de uma parede ou cruza uma passagem.
+   --------------------------------------------------------------- */
+const TENSAO = (() => {
+  const CT = CRIATURA_CFG.tensao, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+  const T = { v: 0, fase: 'calma', t: 0, proxEvento: CT.primeiro, ultimo: '', eventos: [], ciclo: 0 };
+  const ENGAJADO = ['chase', 'hunt', 'search', 'recoil'];
+  const registrar = nome => { T.ultimo = nome; T.eventos.push([Math.round(IA.agora()), nome]); if (T.eventos.length > 12) T.eventos.shift(); };
+
+  const frenteCam = () => { const f = V(0, 0, -1).applyQuaternion(camera.quaternion); f.y = 0; return f.normalize(); };
+  const olhoVe = c => wallsBetween(camera.position.x, camera.position.z, c.x, c.z, 1) === 0;
+  const livre = c => { const [x, z] = cellOf(c); return inb(x, z) && !blocked[idx(x, z)] && regionOpen(regionAt(x, z)) && regionAt(x, z) !== 'rua'; };
+
+  // ponto à frente do jogador, no fim do que ele está olhando
+  function pontoNaVista(dMin, dMax) {
+    const f = frenteCam();
+    for (let k = 0; k < 40; k++) {
+      const a = rand(-0.4, 0.4), d = rand(dMin, dMax), dir = f.clone().applyAxisAngle(V(0, 1, 0), a);
+      const c = center(...cellOf(P.pos.clone().addScaledVector(dir, d)));
+      if (livre(c) && olhoVe(c) && c.distanceTo(P.pos) > dMin * 0.9) return c;
+    }
+    return null;
+  }
+  const caminhoCurto = (a, b, max) => { const p = astar(...cellOf(a), ...cellOf(b), false); return p && p.length && p.length <= max ? p : null; };
+
+  const APARICOES = {
+    // parado no fim do corredor: sai de trás de algo e fica encarando
+    fimCorredor() {
+      const alvo = pontoNaVista(9, 16); if (!alvo) return false;
+      const origem = IA.celulaOculta(alvo, 2, 7, c => !!caminhoCurto(c, alvo, 9)); if (!origem) return false;
+      if (!IA.teleportar(AI, origem)) return false;
+      IA.iniciarObservar(AI, alvo); return true;
+    },
+    // a cabeça aparece pela borda de uma parede ou porta
+    espiar() {
+      const f = frenteCam();
+      for (let k = 0; k < 70; k++) {
+        const d = rand(6, 13), a = rand(-0.5, 0.5), c = center(...cellOf(P.pos.clone().addScaledVector(f.clone().applyAxisAngle(V(0, 1, 0), a), d)));
+        if (!livre(c) || olhoVe(c) || IA.visivel(c, 0.3)) continue;
+        const para = c.clone().sub(P.pos).setY(0).normalize(), lat = V(-para.z, 0, para.x);
+        for (const s of [1, -1]) {
+          const cab = c.clone().addScaledVector(lat, s * 0.6);
+          if (wallsBetween(camera.position.x, camera.position.z, cab.x, cab.z, 1) !== 0) continue;
+          if (!IA.teleportar(AI, c)) return false;
+          AI.setState('peek'); AI.durEstado = rand(4, 8); AI.encarado = 0;
+          const yaw = Math.atan2(P.pos.x - c.x, P.pos.z - c.z); AI.yaw = yaw;
+          AI.lado = Math.sign(lat.x * s * Math.cos(yaw) - lat.z * s * Math.sin(yaw)) || 1;
+          AI.borda = c.clone().addScaledVector(lat, s * 0.42).setY(1.45);
+          return true;
+        }
+      }
+      return false;
+    },
+    // vulto que cruza uma passagem ao longe e some
+    cruzar() {
+      const meio = pontoNaVista(12, 22); if (!meio) return false;
+      const f = frenteCam(), lat = V(-f.z, 0, f.x);
+      for (let k = 0; k < 8; k++) {
+        const s = Math.random() < 0.5 ? 1 : -1, a = center(...cellOf(meio.clone().addScaledVector(lat, s * rand(3, 6)))), b = center(...cellOf(meio.clone().addScaledVector(lat, -s * rand(3, 6))));
+        if (!livre(a) || !livre(b) || IA.visivel(a, 0.25) || IA.visivel(b, 0.25)) continue;
+        const cam = caminhoCurto(a, b, 14); if (!cam || !cam.some(i => Math.abs(i % W - cellOf(meio)[0]) + Math.abs(((i / W) | 0) - cellOf(meio)[1]) <= 1)) continue;
+        if (!IA.teleportar(AI, a)) return false;
+        AI.setState('cross'); AI.path = cam; AI.target = b.clone(); return true;
+      }
+      return false;
+    },
+    // segue de longe, sem ser visto
+    espreitar() { if (AI.pos.distanceTo(P.pos) > 40) { const c = IA.celulaOculta(P.pos, 16, 24); if (!c || !IA.teleportar(AI, c)) return false; } AI.setState('stalk'); AI.pathT = 0; return true; }
+  };
+  // sinais sem aparição: passos, sussurro, unhas na parede — sempre de um ponto real fora da vista
+  const SINAIS = {
+    passos() { const c = IA.celulaOculta(P.pos, 8, 15); if (!c) return false; let n = 3 + (Math.random() * 3 | 0); const iv = setInterval(() => { CRIATURA_AUDIO.passoEm(c, 0.45); if (--n <= 0) clearInterval(iv); }, rand(420, 650)); return true; },
+    sussurro() { const c = IA.celulaOculta(P.pos, 6, 12); if (!c) return false; CRIATURA_AUDIO.voz(c, pick(['voz_mae', 'voz_vendo', 'voz_apaga', 'voz_noite']), 0.35); return true; },
+    unhas() { const c = IA.celulaOculta(P.pos, 5, 11); if (!c) return false; CRIATURA_AUDIO.voz(c, 'sfx_unhas', 0.5); return true; }
+  };
+
+  function evento() {
+    const v = IA.VARIANTE.nome, pesos = [
+      ['passos', 1.2], ['sussurro', 0.6], ['unhas', 0.6],
+      ['fimCorredor', v === 'observador' ? 1.6 : 0.9], ['espiar', v === 'furtivo' || v === 'imprevisivel' ? 1.4 : 0.8],
+      ['cruzar', 0.7], ['espreitar', v === 'furtivo' ? 1.3 : T.v > 0.4 ? 0.7 : 0.25]
+    ];
+    let tot = 0; for (const [, w] of pesos) tot += w;
+    for (let tent = 0; tent < 4; tent++) {
+      let r = Math.random() * tot, nome = pesos[0][0];
+      for (const [n, w] of pesos) { r -= w; if (r <= 0) { nome = n; break; } }
+      const ok = APARICOES[nome] ? APARICOES[nome]() : SINAIS[nome]();
+      if (ok) { registrar(nome); return true; }
+    }
+    return false;
+  }
+
+  function atualizar(dt) {
+    if (!CFG.monster || ['dead', 'dying', 'sunwalk'].includes(AI.state) || P.dead) return;
+    const st = AI.state, pd = AI.pos.distanceTo(P.pos);
+    let alvo = CT.base[Math.min(4, PROG.ch)] || 0.2;
+    if (st === 'chase') alvo = 1; else if (st === 'hunt' || st === 'search') alvo = 0.75; else if (['observe', 'peek', 'stalk', 'withdraw', 'cross', 'listen'].includes(st)) alvo = 0.6;
+    alvo = Math.min(1, alvo + Math.max(0, 1 - pd / 25) * 0.25);
+    T.v += (alvo - T.v) * Math.min(1, dt * (alvo > T.v ? 0.9 : 0.04));
+    T.t += dt;
+    // fases
+    if (ENGAJADO.includes(st) && st !== 'recoil') { if (T.fase !== 'pico') { T.fase = 'pico'; T.t = 0; } }
+    else if (T.fase === 'pico') { T.fase = 'alivio'; T.t = 0; if (st === 'patrol' && !AI.ignition) IA.iniciarEsfriar(AI); }
+    else if (T.fase === 'alivio' && st !== 'cooldown' && T.t > 8) { T.fase = 'calma'; T.t = 0; T.proxEvento = rand(...CT.eventoIntervalo); }
+    else if (T.fase === 'calma' && T.t > rand(20, 40)) { T.fase = 'construcao'; T.t = 0; T.ciclo++; }
+    // eventos só quando ele está livre, longe e fora da vista
+    if (T.fase === 'construcao' || T.fase === 'calma') {
+      T.proxEvento -= dt * (T.fase === 'construcao' ? 1 : 0.5);
+      if (T.proxEvento <= 0) {
+        T.proxEvento = rand(...CT.eventoIntervalo) * (1.2 - T.v * 0.5);
+        if (AI.grace <= 0 && !AI.ignition && (st === 'patrol' || st === 'cooldown') && pd > 14 && !IA.visivel(AI.pos, 0.3) && DAWN.phase !== 'run') evento();
+      }
+    }
+  }
+  function reiniciar() { T.v = 0; T.fase = 'calma'; T.t = 0; T.proxEvento = CT.primeiro; }
+  return { T, atualizar, reiniciar, APARICOES, SINAIS, evento, get v() { return T.v; } };
+})();
+
+/* ---------------------------------------------------------------
+   CRIATURA · animação esquelética procedural em camadas
+   1. marcha: ciclo de passos com pés (e mãos, no galope) travados no chão por IK
+   2. corpo: tronco curvado, assimetria de ombros, respiração irregular, inércia dos braços
+   3. cabeça e olhos: rastreamento independente, sacadas, estrabismo, cabeça tombada
+   4. rosto: mandíbula deslocada, pálpebra caída que não pisca direito, rosnado, tiques
+   5. espasmos e imobilidade total; ações (escutar, espiar, recuar, bote, gritar)
+   --------------------------------------------------------------- */
+const ANIM = (() => {
+  const O = C.ossos, B = C.bind, PT = C.pontas, MARCHAS = CRIATURA_CFG.marcha, CA = CRIATURA_CFG.anim, U = CRIATURA_MAT.U;
+  const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), vb = n => V(...B[n]);
+  const REST = {}; for (const n in O) { const a = B[n], b = PT[n] || [a[0], a[1] + 0.1, a[2]]; REST[n] = V(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize(); }
+  const COMP = n => V(...(PT[n])).distanceTo(vb(n));
+  const UP = V(0, 1, 0), FRENTE = V(0, 0, 1);
+  const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), qw = new THREE.Quaternion(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4();
+  const t1 = V(), t2 = V(), t3 = V(), t4 = V(), t5 = V(), eu = new THREE.Euler(0, 0, 0, 'YXZ');
+  const ruido1 = (t, s) => SDF.ruido(t, s * 7.31, s * 1.7);
+
+  // estado
+  const S = {
+    pos: V(), vel: V(), velS: V(), v: 0, yaw: 0, fase: 0, marcha: 'parado', P: { ...MARCHAS.parado, manca: 0 }, bracoApoio: 0,
+    respira: 0, respFreq: 0.25, respAmp: 1, congelado: 0, parado: 0, espasmos: [], proxEspasmo: 3, acaoK: 0, acao: null,
+    olhar: V(), olharK: 0, cab: { yaw: 0, pitch: 0, roll: 0 }, rigidezCab: 4, olhos: { E: V(), D: V(), alvo: V(), prox: 0 },
+    palpebra: 0.3, piscar: 0, proxPiscar: 6, mand: 0.12, agito: 0, paredeK: [0, 0], parede: [V(), V()], init: false
+  };
+  const membros = [];
+  for (const L of ['E', 'D']) {
+    const s = L === 'E' ? 1 : -1;
+    membros.push({ L, s, tipo: 'perna', o1: 'coxa' + L, o2: 'joelho' + L, o3: 'pe' + L, plant: V(), lift: V(), pouso: V(), atual: V(), apoio: true });
+    membros.push({ L, s, tipo: 'mao', o1: 'ombro' + L, o2: 'cotovelo' + L, o3: 'mao' + L, plant: V(), lift: V(), pouso: V(), atual: V(), apoio: true, mola: V(), molaV: V() });
+  }
+  const OFS = { biped: { pernaE: 0, pernaD: 0.5, maoE: 0.5, maoD: 0 }, galope: { pernaE: 0, pernaD: 0.1, maoE: 0.5, maoD: 0.62 }, rastejar: { pernaE: 0, maoD: 0.08, pernaD: 0.5, maoE: 0.58 } };
+
+  /* ---------- utilidades de pose ---------- */
+  const lado = yaw => V(Math.cos(yaw), 0, -Math.sin(yaw)), frente = yaw => V(Math.sin(yaw), 0, Math.cos(yaw));
+  function base(dir, side, out) {   // base ortonormal (dir, side, dir×side)
+    const d = t4.copy(dir).normalize(), s2 = t5.copy(side).addScaledVector(d, -side.dot(d)).normalize(), w = V().crossVectors(d, s2);
+    return out.makeBasis(d, s2, w);
+  }
+  // gira o osso para que sua direção de repouso aponte para "dir" (com rolagem definida por "side"); devolve o quaternion de mundo
+  function mirar(osso, dir, side, restSide, paiQ) {
+    base(REST[osso], restSide, m1); base(dir, side, m2);
+    qw.setFromRotationMatrix(m2.multiply(m1.transpose()));
+    O[osso].quaternion.copy(q1.copy(paiQ).invert().multiply(qw));
+    return qw.clone();
+  }
+  const qMundo = osso => O[osso].getWorldQuaternion(new THREE.Quaternion());
+  const pMundo = (osso, out = V()) => O[osso].getWorldPosition(out);
+  // IK de dois ossos: raiz em o1, joelho/cotovelo em o2, ponta em alvo; "polo" define para onde a articulação dobra
+  function ik(o1, o2, alvo, polo, restPolo) {
+    const A = pMundo(o1), a = COMP(o1), b = COMP(o2);
+    const AT = t1.copy(alvo).sub(A); let d = AT.length(); const dir = AT.normalize().clone();
+    d = Math.min(Math.max(d, Math.abs(a - b) + 0.01), a + b - 0.002);
+    const cosA = (a * a + d * d - b * b) / (2 * a * d), sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+    const dobra = t2.copy(polo).addScaledVector(dir, -polo.dot(dir)); if (dobra.lengthSq() < 1e-6) dobra.set(0, 0, 1); dobra.normalize();
+    const J = A.clone().addScaledVector(dir, a * cosA).addScaledVector(dobra, a * sinA), T = A.clone().addScaledVector(dir, d);
+    const side = V().crossVectors(dir, dobra).normalize();
+    const restSide1 = V().crossVectors(REST[o1], restPolo).normalize(), restSide2 = V().crossVectors(REST[o2], restPolo).normalize();
+    const paiQ = qMundo(o1).multiply(q2.copy(O[o1].quaternion).invert());
+    const w1 = mirar(o1, J.clone().sub(A), side, restSide1, paiQ);
+    mirar(o2, T.clone().sub(J), side, restSide2, w1);
+    O[o1].updateMatrixWorld(true);
+    return { J, T };
+  }
+  const suav = (osso, alvo, k, dt) => O[osso].quaternion.slerp(alvo, 1 - Math.exp(-k * dt));
+  const qEuler = (p, y, r) => new THREE.Quaternion().setFromEuler(eu.set(p, y, r, 'YXZ'));
+
+  /* ---------- marcha ---------- */
+  function escolherMarcha(st, dist) {
+    const rg = regionAt(...cellOf(AI.pos));
+    const rasteja = UNDER.has(rg) && rg !== 'patio' && st !== 'sunwalk' && st !== 'dying';
+    if (st === 'dying' || st === 'dead') return 'parado';
+    if (rasteja) return 'rastejar';
+    if ((st === 'chase' || st === 'recoil') && S.v > 3.2) return st === 'chase' && dist > 3.2 ? 'galope' : 'correr';
+    if (['stalk', 'observe', 'peek', 'withdraw', 'listen'].includes(st) || (st === 'hunt' && S.v < 2.5) || AI.ambush) return 'espreitar';
+    return S.v > 0.15 ? 'andar' : 'parado';
+  }
+  const ofsDe = m => m === 'galope' ? OFS.galope : m === 'rastejar' ? OFS.rastejar : OFS.biped;
+  const usaMaos = m => m === 'galope' || m === 'rastejar';
+  function homeDe(mb, yaw, at) {
+    const P = S.P, f = frente(yaw), l = lado(yaw), o = at.clone();
+    if (mb.tipo === 'perna') { const zf = S.marcha === 'galope' ? -0.14 : S.marcha === 'rastejar' ? -0.28 : 0; o.addScaledVector(l, mb.s * P.largura).addScaledVector(f, zf + 0.04); }
+    else o.addScaledVector(l, mb.s * 0.25).addScaledVector(f, S.marcha === 'rastejar' ? 0.5 : 0.66);
+    o.y = 0; return o;
+  }
+  function passos(dt) {
+    const P = S.P, ofs = ofsDe(S.marcha), maos = usaMaos(S.marcha), ciclo = P.passada / Math.max(S.v, 0.35);
+    const precisaAjuste = membros.some(mb => (mb.tipo === 'perna' || maos) && (!mb.apoio || mb.plant.distanceTo(homeDe(mb, S.yaw, S.pos)) > 0.24));
+    if (S.v > 0.08) S.fase += S.v * dt / P.passada;
+    else if (precisaAjuste) S.fase += dt * 1.1;
+    for (const mb of membros) {
+      if (mb.tipo === 'mao' && !maos) { mb.apoio = true; mb.plant.copy(homeDe(mb, S.yaw, S.pos)); continue; }
+      const phi = ((S.fase + ofs[mb.tipo + mb.L]) % 1 + 1) % 1, duty = P.apoio * (mb.tipo === 'perna' && mb.L === 'D' ? 1 + (P.manca || 0) * 0.12 : 1);
+      const emApoio = phi < duty;
+      if (emApoio && !mb.apoio) { mb.apoio = true; mb.plant.copy(mb.pouso); CRIATURA_AUDIO.passo(S.marcha, mb.plant, mb.tipo); }
+      if (!emApoio && mb.apoio) { mb.apoio = false; mb.lift.copy(mb.plant); }
+      if (mb.apoio) { mb.atual.copy(mb.plant); continue; }
+      const t = (phi - duty) / (1 - duty), resto = (1 - t) * (1 - duty) * ciclo;
+      const prev = S.pos.clone().addScaledVector(S.velS, resto + duty * ciclo * 0.5);
+      mb.pouso.copy(homeDe(mb, S.yaw, prev));
+      const e = t * t * (3 - 2 * t), arrasta = mb.tipo === 'perna' && mb.L === 'D' ? (P.manca || 0) : 0;
+      mb.atual.lerpVectors(mb.lift, mb.pouso, e); mb.atual.y = Math.sin(Math.PI * t) * P.passo * (1 - arrasta * 0.75);
+    }
+  }
+
+  /* ---------- espasmos ---------- */
+  const ESP = [
+    () => ({ osso: 'cabeca', eixo: V(0, 0, 1), amp: rand(0.25, 0.45) * (Math.random() < 0.5 ? -1 : 1), dur: rand(0.4, 0.8) }),
+    () => ({ osso: 'pescoco2', eixo: V(1, 0, 0), amp: rand(-0.3, -0.15), dur: rand(0.3, 0.6) }),
+    () => ({ osso: 'claviculaE', eixo: V(1, 0.4, 0).normalize(), amp: rand(0.2, 0.35), dur: rand(0.35, 0.7) }),
+    () => ({ osso: 'claviculaD', eixo: V(0, 0, 1), amp: rand(-0.25, -0.12), dur: rand(0.3, 0.6) }),
+    () => ({ osso: 'coluna2', eixo: V(0, 1, 0), amp: rand(-0.18, 0.18), dur: rand(0.25, 0.5) }),
+    () => ({ dedos: rand(-0.55, -0.3), dur: rand(0.3, 0.6), osso: 'maoE', eixo: V(1, 0, 0), amp: 0 })
+  ];
+  function espasmos(dt) {
+    S.proxEspasmo -= dt * (1 + S.agito * 1.5);
+    if (S.proxEspasmo <= 0 && S.congelado <= 0) {
+      S.proxEspasmo = rand(...CA.espasmoIntervalo); const e = pick(ESP)(); e.t = 0; S.espasmos.push(e);
+      CRIATURA_AUDIO.estalo(pMundo(e.osso)); if (C.pele && C.pele.morphTargetInfluences && Math.random() < 0.6) S.tique = 1;
+    }
+    for (const e of S.espasmos) e.t += dt;
+    S.espasmos = S.espasmos.filter(e => e.t < e.dur);
+  }
+  const envelope = e => Math.min(1, e.t / 0.045) * Math.exp(-Math.max(0, e.t - 0.045) / (e.dur * 0.35));
+
+  /* ---------- quadro ---------- */
+  const _a = V(), _b = V();
+  function atualizar(dt, time) {
+    const st = AI.state;
+    if (!C.pronto) return;
+    dt = Math.min(dt, 0.05);
+    // raiz e velocidade estimada pela posição real (funciona também quando outros sistemas movem a criatura)
+    if (!S.init) { S.pos.copy(AI.pos); S.yaw = AI.yaw; for (const mb of membros) { mb.plant.copy(homeDe(mb, S.yaw, S.pos)); mb.atual.copy(mb.plant); if (mb.mola) mb.mola.copy(pMundo(mb.o3)); } S.init = true; }
+    const novo = t3.set(AI.pos.x, 0, AI.pos.z);
+    if (novo.distanceTo(S.pos) > 2.5) { S.pos.copy(novo); for (const mb of membros) { mb.plant.copy(homeDe(mb, AI.yaw, S.pos)); mb.atual.copy(mb.plant); mb.apoio = true; if (mb.mola) mb.mola.set(0, 0, 0); } S.velS.set(0, 0, 0); }
+    S.vel.copy(novo).sub(S.pos).divideScalar(Math.max(dt, 1e-3)); S.pos.copy(novo);
+    S.velS.lerp(S.vel, 1 - Math.exp(-dt * 8)); S.v = S.velS.length();
+    S.yaw = AI.yaw;
+    const morrendo = st === 'dying';
+    C.root.position.x = S.pos.x; C.root.position.z = S.pos.z; if (!morrendo) C.root.position.y = C.ajusteY || 0;
+    C.root.rotation.y = S.yaw;
+
+    // marcha alvo e mistura dos parâmetros
+    const dist = AI.pos.distanceTo(P.pos), alvoM = escolherMarcha(st, dist);
+    if (alvoM !== S.marcha) { const antes = usaMaos(S.marcha), depois = usaMaos(alvoM); S.marcha = alvoM; if (antes !== depois) for (const mb of membros) if (mb.tipo === 'mao') mb.apoio = true; }
+    const alvoP = MARCHAS[S.marcha], km = 1 - Math.exp(-dt * 3.2);
+    for (const k of ['quadril', 'tronco', 'passada', 'apoio', 'passo', 'largura']) S.P[k] += (alvoP[k] - S.P[k]) * km;
+    S.P.manca += ((alvoP.manca || 0) - S.P.manca) * km;
+    S.bracoApoio += ((usaMaos(S.marcha) ? 1 : 0) - S.bracoApoio) * (1 - Math.exp(-dt * 4));
+    passos(dt);
+
+    // estados de humor: agitação, imobilidade, respiração
+    const agitado = st === 'chase' || st === 'recoil' || AI.ignition ? 1 : st === 'hunt' || st === 'search' ? 0.5 : 0.15;
+    S.agito += (agitado - S.agito) * (1 - Math.exp(-dt * 2));
+    if (S.v < 0.1 && !morrendo) S.parado += dt; else { S.parado = 0; S.congelado = 0; }
+    if (S.parado > 0.6 && S.parado - dt <= 0.6 && Math.random() < CA.congelarChance * (st === 'observe' || st === 'patrol' ? 1.5 : 0.6)) S.congelado = rand(2.5, 6);
+    if (S.congelado > 0) S.congelado -= dt;
+    const vivo = S.congelado > 0 ? 0 : 1;
+    S.respFreq += ((0.22 + S.agito * 0.95) - S.respFreq) * dt;
+    const antesR = Math.sin(S.respira);
+    S.respira += dt * Math.PI * 2 * S.respFreq * (0.75 + 0.5 * ruido1(time * 0.4, 3) * 0.5 + 0.25) * vivo;
+    const resp = Math.sin(S.respira) * (0.6 + 0.4 * ruido1(time * 0.3, 9)) * vivo;
+    if (antesR < 0 && Math.sin(S.respira) >= 0) CRIATURA_AUDIO.respiracao(true, S.agito); if (antesR > 0 && Math.sin(S.respira) <= 0) CRIATURA_AUDIO.respiracao(false, S.agito);
+    espasmos(dt);
+
+    // ação (camada por cima da locomoção)
+    if (AI.acao !== S.acao && S.acaoK < 0.05) S.acao = AI.acao;
+    S.acaoK += ((AI.acao && AI.acao === S.acao ? 1 : 0) - S.acaoK) * (1 - Math.exp(-dt * (S.acao === 'bote' ? 14 : 5)));
+    const A = S.acaoK, ac = S.acao;
+
+    /* --- tronco --- */
+    const P2 = S.P, ph = S.fase * Math.PI * 2, mov = Math.min(1, S.v / 1.5) * vivo, n = (f, s) => ruido1(time * f, s) * vivo;
+    let tronco = P2.tronco + n(0.23, 1) * 0.06, rolar = Math.sin(ph) * 0.05 * mov, torcer = Math.sin(ph) * 0.08 * mov;
+    let quadrilY = P2.quadril - Math.abs(Math.sin(ph * 2)) * 0.03 * mov;
+    if (P2.manca > 0.1) { const mD = membros.find(m => m.tipo === 'perna' && m.L === 'D'); if (mD.apoio) { quadrilY -= 0.035 * P2.manca * mov; rolar += 0.06 * P2.manca * mov; } }
+    let deslocX = 0;
+    if (ac === 'recuo') { tronco -= 0.55 * A; }
+    if (ac === 'espiar') { rolar += -(AI.lado || 1) * 0.12 * A; deslocX = (AI.lado || 1) * 0.1 * A; }
+    if (ac === 'bote') tronco += 0.35 * A;
+    if (morrendo) { quadrilY = lerp(quadrilY, 0.55, Math.min(1, AI.t * 0.4)); tronco += Math.min(0.6, AI.t * 0.2); }
+    O.quadril.position.set(deslocX, quadrilY, 0);
+    const kT = 6, alvoQuadril = qEuler(tronco * 0.22, torcer, rolar);
+    suav('quadril', alvoQuadril, kT, dt);
+    suav('coluna1', qEuler(tronco * 0.22 + n(0.31, 2) * 0.05 - resp * 0.01, -torcer * 0.5, -rolar * 0.6 + n(0.17, 3) * 0.04), kT, dt);
+    suav('coluna2', qEuler(tronco * 0.26 + n(0.27, 4) * 0.05 + resp * 0.02, -torcer * 0.4, 0.04 - rolar * 0.4 + (ac === 'espiar' ? -(AI.lado || 1) * 0.3 * A : 0)), kT, dt);
+    suav('peito', qEuler(tronco * 0.3 + resp * 0.03 + n(0.19, 5) * 0.04, -torcer * 0.3, 0.05 + (ac === 'espiar' ? -(AI.lado || 1) * 0.3 * A : 0)), kT, dt);
+    suav('claviculaD', qEuler(0.05, 0.04, -0.14 - resp * 0.03 + n(0.4, 6) * 0.04), 7, dt);       // ombro direito alto
+    suav('claviculaE', qEuler(0.18, -0.1, -0.08 + resp * 0.02 + n(0.36, 7) * 0.04), 7, dt);       // esquerdo caído e à frente
+
+    /* --- olhar: para onde a cabeça aponta --- */
+    const alvoOlhar = AI.olharPara || (AI.canSee || st === 'chase' || st === 'observe' || st === 'peek' || st === 'stalk' ? camera.position : null);
+    if (alvoOlhar) { if (S.olhar.distanceTo(alvoOlhar) > 1.5 && S.olharK > 0.5) S.rigidezCab = 18; S.olhar.lerp(alvoOlhar, 1 - Math.exp(-dt * 10)); S.olharK = Math.min(1, S.olharK + dt * 2); }
+    else { S.olharK = Math.max(0, S.olharK - dt * 0.8); if (Math.random() < dt * 0.3) S.olhar.copy(S.pos).addScaledVector(frente(S.yaw + rand(-1.2, 1.2)), 6).setY(rand(0.6, 1.8)); }
+    S.rigidezCab += (3.5 - S.rigidezCab) * dt * 2.5;
+    C.root.updateMatrixWorld(true);
+    const cabP = pMundo('pescoco2'), rel = t3.copy(S.olhar).sub(cabP);
+    const fy = frente(S.yaw), ly = lado(S.yaw);
+    const yawRel = Math.max(-CA.giroCabecaMax, Math.min(CA.giroCabecaMax, Math.atan2(rel.dot(ly), rel.dot(fy)))), pitchRel = Math.atan2(rel.y, Math.hypot(rel.dot(fy), rel.dot(ly)));
+    const fazOlhar = S.olharK * (ac === 'recuo' ? 0.2 : 1);
+    let hy = yawRel * fazOlhar + n(0.21, 11) * 0.12 * (1 - fazOlhar), hp = pitchRel * fazOlhar, hr = CA.inclinacaoCabeca + n(0.13, 12) * 0.1;
+    if (ac === 'escutar') { hr += 0.45 * A * Math.sign(yawRel || 1); hp -= 0.1 * A; }
+    if (ac === 'recuo') { hy += 0.9 * A; hp -= 0.4 * A; hr += 0.2 * A * Math.sin(time * 40); }
+    if (ac === 'gritar') { hp += 0.35 * A; }
+    if (ac === 'espiar') hr += (AI.lado || 1) * 0.25 * A;
+    // o pescoço compensa a curvatura do tronco e projeta a cabeça para a frente (feito urubu)
+    const comp = -tronco * 0.95, proj = 0.25 + S.agito * 0.2;
+    // eixo +y local da coluna gira o corpo; a cabeça usa yaw positivo para o lado +x dele
+    suav('pescoco1', qEuler(proj + comp * 0.3 - hp * 0.25, hy * 0.25, hr * 0.15), S.rigidezCab, dt);
+    suav('pescoco2', qEuler(comp * 0.35 - hp * 0.3 - proj * 0.4, hy * 0.3, hr * 0.25), S.rigidezCab, dt);
+    suav('cabeca', qEuler(comp * 0.35 - hp * 0.45 - proj * 0.6, hy * 0.45, hr * 0.6), S.rigidezCab * 1.3, dt);
+    // espasmos por cima
+    for (const e of S.espasmos) if (e.amp && O[e.osso]) O[e.osso].quaternion.multiply(q1.setFromAxisAngle(e.eixo, e.amp * envelope(e)));
+
+    /* --- pernas: IK até os pés travados --- */
+    C.root.updateMatrixWorld(true);
+    let excesso = 0;
+    for (const mb of membros) if (mb.tipo === 'perna') { const al = t1.copy(mb.atual).setY(mb.atual.y + 0.085); excesso = Math.max(excesso, pMundo(mb.o1).distanceTo(al) - (COMP(mb.o1) + COMP(mb.o2)) * 0.985); }
+    if (excesso > 0) { O.quadril.position.y -= excesso; C.root.updateMatrixWorld(true); }
+    for (const mb of membros) {
+      if (mb.tipo !== 'perna') continue;
+      const alvo = mb.atual.clone().setY(mb.atual.y + 0.085), polo = frente(S.yaw).addScaledVector(lado(S.yaw), mb.s * 0.35).add(V(0, 0.1, 0));
+      if (S.marcha === 'rastejar') polo.add(V(0, -0.6, 0));
+      ik(mb.o1, mb.o2, alvo, polo, FRENTE);
+      const qJ = qMundo(mb.o2), pe = frente(S.yaw + mb.s * 0.14); pe.y = mb.apoio ? -0.18 : -0.45 - (S.marcha === 'galope' ? 0.4 : 0);
+      mirar(mb.o3, pe.normalize(), lado(S.yaw + mb.s * 0.14), V(1, 0, 0), qJ);
+    }
+
+    /* --- braços: pêndulo com mola, balanço, apoio no chão, parede, ações --- */
+    C.root.updateMatrixWorld(true);
+    const fw = frente(S.yaw), lw = lado(S.yaw);
+    for (const mb of membros) {
+      if (mb.tipo !== 'mao') continue;
+      const ombro = pMundo(mb.o1), compB = COMP(mb.o1) + COMP(mb.o2);
+      // âncora do pêndulo: pende do ombro, um pouco para fora e à frente
+      const anc = ombro.clone().addScaledVector(V(0, -1, 0), compB * 0.9).addScaledVector(fw, 0.06 + S.P.tronco * 0.1).addScaledVector(lw, mb.s * 0.07);
+      if (S.marcha === 'correr') anc.addScaledVector(fw, Math.sin(ph + (mb.s > 0 ? Math.PI : 0)) * 0.38).add(V(0, 0.12, 0));
+      if (S.marcha === 'espreitar') anc.copy(ombro).addScaledVector(fw, 0.38).add(V(0, -0.5, 0)).addScaledVector(lw, mb.s * 0.12);
+      if (S.marcha === 'andar') anc.addScaledVector(fw, Math.sin(ph + (mb.s > 0 ? Math.PI : 0)) * 0.12 * mov);
+      const k = 55, c = 8.5, acc = t2.copy(anc).sub(mb.mola).multiplyScalar(k).addScaledVector(mb.molaV, -c);
+      if (mb.mola.lengthSq() === 0) mb.mola.copy(anc);
+      mb.molaV.addScaledVector(acc, dt); mb.mola.addScaledVector(mb.molaV, dt);
+      let alvo = mb.mola.clone();
+      // mão no chão (galope / rastejar)
+      if (S.bracoApoio > 0.02) alvo.lerp(mb.atual.clone().setY(mb.atual.y + 0.06), S.bracoApoio);
+      // mão raspando a parede ao andar devagar
+      const ip = mb.s > 0 ? 0 : 1, querParede = (S.marcha === 'andar' || S.marcha === 'espreitar') && S.v > 0.25 && S.v < 3 && !ac;
+      let tocando = false;
+      if (querParede) {
+        const ini = S.pos.clone().setY(1.1);
+        for (let r = 0.3; r <= 1.05; r += 0.07) { const pp = ini.clone().addScaledVector(lw, mb.s * r); if (isWall(...cellOf(pp))) { S.parede[ip].copy(pp).addScaledVector(lw, -mb.s * 0.035).addScaledVector(fw, 0.22); tocando = true; break; } }
+      }
+      S.paredeK[ip] += ((tocando ? 1 : 0) - S.paredeK[ip]) * (1 - Math.exp(-dt * 3));
+      if (S.paredeK[ip] > 0.01) alvo.lerp(S.parede[ip], S.paredeK[ip]);
+      // ações
+      if (ac === 'recuo') alvo.lerp(pMundo('cabeca').addScaledVector(fw, 0.16).addScaledVector(lw, mb.s * 0.05).add(V(0, 0.08, 0)), A);
+      if (ac === 'bote') alvo.lerp(camera.position.clone().addScaledVector(lw, mb.s * 0.32).add(V(0, -0.05, 0)), A);
+      if (ac === 'espiar' && mb.s === (AI.lado || 1) && AI.borda) alvo.lerp(AI.borda, A);
+      if (ac === 'gritar') alvo.lerp(ombro.clone().addScaledVector(lw, mb.s * 0.55).add(V(0, -0.35, 0)), A * 0.7);
+      const polo = fw.clone().multiplyScalar(-0.7).addScaledVector(lw, mb.s * 0.9).add(V(0, S.bracoApoio * 0.5, 0));
+      ik(mb.o1, mb.o2, alvo, polo, V(0, 0, -1));
+      // mão: segue o antebraço; no chão, palma para baixo e garras para a frente
+      const qA = qMundo(mb.o2), dirM = t3.copy(REST[mb.o2]).applyQuaternion(qA);
+      if (S.bracoApoio > 0.3) dirM.lerp(fw.clone().add(V(0, -0.6, 0)).normalize(), S.bracoApoio).normalize();
+      if (tocando) dirM.lerp(fw.clone().add(V(0, -0.3, 0)), 0.6).normalize();
+      const ladoM = V(...C.braco[mb.L].w).applyQuaternion(qA);
+      mirar(mb.o3, dirM.clone(), ladoM.clone(), V(...C.braco[mb.L].w), qA);
+      // dedos: curvatura própria de cada dedo, tensão por estado, garras no chão
+      const tenso = ac === 'bote' || st === 'chase' ? 1 : 0, br = C.braco[mb.L];
+      for (const f of ['i', 'm', 'a', 'p']) {
+        const sd = f.charCodeAt(0) + (mb.s > 0 ? 0 : 50), eixo = V().crossVectors(REST['dedo' + mb.L + f + '1'], V(...br.v)).normalize();
+        let cv = 0.28 + n(0.35 + sd * 0.003, sd) * 0.22 - tenso * 0.2 + S.bracoApoio * -0.1 + (tocando ? -0.15 : 0);
+        for (const e of S.espasmos) if (e.dedos) cv += e.dedos * envelope(e);
+        if (ac === 'recuo') cv += 0.5 * A;
+        for (let j = 1; j <= 3; j++) suav('dedo' + mb.L + f + j, q1.setFromAxisAngle(eixo, cv * (j === 1 ? 0.8 : 1.15) + (j === 3 && S.bracoApoio > 0.5 ? 0.35 : 0)).clone(), 9, dt);
+      }
+      const eixoP = V().crossVectors(REST['polegar' + mb.L + '1'], V(...br.v)).normalize();
+      for (let j = 1; j <= 3; j++) suav('polegar' + mb.L + j, q1.setFromAxisAngle(eixoP, 0.2 + n(0.3, mb.s * 9) * 0.15).clone(), 8, dt);
+    }
+
+    /* --- rosto: mandíbula, olhos, pálpebra, rosnado, tique --- */
+    let mand = 0.1 + n(0.5, 20) * 0.03 + S.agito * 0.3 + (AI.stalking ? 0.3 : 0);
+    if (ac === 'gritar' || ac === 'bote') mand = lerp(mand, 1.22, A);
+    if (ac === 'recuo') mand = lerp(mand, 0.75, A);
+    if (ac === 'escutar') mand = lerp(mand, 0.28, A);
+    mand += resp * 0.04 + (S.agito > 0.6 ? Math.sin(time * 31) * 0.02 : 0);
+    S.mand += (mand - S.mand) * (1 - Math.exp(-dt * (ac === 'bote' ? 20 : 8)));
+    O.mandibula.quaternion.setFromEuler(eu.set(S.mand, 0.07 + n(0.2, 21) * 0.02, -0.05, 'YXZ'));
+    // olhos: sacadas rápidas, o direito atrasa e diverge (estrabismo)
+    S.olhos.prox -= dt;
+    if (S.olhos.prox <= 0) { S.olhos.prox = rand(...CA.sacadaIntervalo) * (S.olharK > 0.5 ? 1.6 : 1); S.olhos.alvo.copy(S.olharK > 0.4 ? S.olhar : t1.copy(pMundo('cabeca')).addScaledVector(frente(S.yaw + rand(-0.9, 0.9)), 4).add(V(0, rand(-1, 0.5), 0))); if (S.olharK > 0.4) S.olhos.alvo.add(V(rand(-.05, .05), rand(-.05, .05), rand(-.05, .05))); }
+    S.olhos.E.lerp(S.olhos.alvo, 1 - Math.exp(-dt * 30)); S.olhos.D.lerp(S.olhos.alvo, 1 - Math.exp(-dt * 9));
+    for (const k of ['E', 'D']) {
+      const o = O['olho' + k], loc = O.cabeca.worldToLocal(S.olhos[k].clone()).sub(o.position);
+      const y = Math.max(-0.6, Math.min(0.6, Math.atan2(loc.x, loc.z) + (k === 'D' ? 0.07 : 0))), p = Math.max(-0.45, Math.min(0.45, -Math.atan2(loc.y, Math.hypot(loc.x, loc.z))));
+      o.quaternion.setFromEuler(eu.set(p, y, 0, 'YXZ'));
+    }
+    if (C.pele && C.pele.morphTargetInfluences) {
+      S.proxPiscar -= dt;
+      if (S.proxPiscar <= 0 && S.piscar <= 0) { S.piscar = 1; S.proxPiscar = rand(5, 14); }
+      let lid = 0.32 + n(0.15, 30) * 0.08;
+      if (S.piscar > 0) { S.piscar -= dt / 1.6; const t = 1 - S.piscar; lid = lerp(lid, 0.98, t < 0.55 ? t / 0.55 : Math.max(0, 1 - (t - 0.55) / 0.45) * (Math.sin(t * 40) > 0 ? 1 : 0.7)); }
+      if (ac === 'recuo') lid = lerp(lid, 0.9, A);
+      S.tique = Math.max(0, (S.tique || 0) - dt * 2.5);
+      const mi = C.pele.morphTargetInfluences; mi[0] = lid; mi[1] = Math.min(1, 0.2 + S.agito * 0.7 + (ac === 'bote' ? A : 0)); mi[2] = S.tique * Math.abs(Math.sin(time * 38));
+    }
+
+    /* --- materiais, LOD e tiras de couro --- */
+    U.uTempo.value = time; U.uAgito.value = S.agito;
+    U.uLuz.value = Math.min(1, lightAt(AI.pos) + (fl.on && fl.battery > 0 && dist < 14 ? 0.5 : 0));
+    const vl = t2.set(S.velS.dot(lw), 0, S.velS.dot(fw));
+    U.uBalanco.value.set(-vl.x * 0.03, Math.min(0.06, S.v * 0.008), -Math.min(0.2, vl.z * 0.045));
+    const gfx = typeof OPT !== 'undefined' ? OPT.gfx : 2, dCam = camera.position.distanceTo(C.root.position), perto = dCam < CRIATURA_CFG.malha.lodDist[Math.min(3, gfx)] * (S.lodFator || 1);
+    C.pele.visible = perto; C.peleLod.visible = !perto; C.olhos.visible = perto;
+    TIRAS.atualizar(dt, dCam);
+  }
+
+  /* ---------- tiras de couro soltas (física de corda, verlet) ---------- */
+  const TIRAS = (() => {
+    const lista = [];
+    const mat = new THREE.MeshStandardMaterial({ color: 0x2e2219, roughness: 0.6, side: THREE.DoubleSide });
+    const criar = (osso, local, n, seg, larg) => {
+      const pts = [], ant = [];
+      for (let i = 0; i <= n; i++) { pts.push(V()); ant.push(V()); }
+      const pos = new Float32Array((n + 1) * 2 * 3), g = new THREE.BufferGeometry(), idx = [];
+      for (let i = 0; i < n; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
+      const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.castShadow = true; scene.add(m);
+      lista.push({ osso, local: V(...local), pts, ant, seg, larg, m, pos, ok: false });
+    };
+    const bD = C.braco.D, bE = C.braco.E;
+    criar('cotoveloD', [bD.wr[0] - bD.d[0] * 0.018 - bD.v[0] * 0.034 - B.cotoveloD[0], bD.wr[1] - bD.d[1] * 0.018 - bD.v[1] * 0.034 - B.cotoveloD[1], bD.wr[2] - bD.d[2] * 0.018 - bD.v[2] * 0.034 - B.cotoveloD[2]], 10, 0.05, 0.02);
+    criar('ombroE', [bE.d[0] * 0.12 + 0.02, bE.d[1] * 0.12, 0.03], 8, 0.055, 0.024);
+    const g = V(0, -9.8, 0);
+    function atualizar(dt, dCam) {
+      for (const t of lista) {
+        t.m.visible = C.root.visible && dCam < 22; if (!t.m.visible) { t.ok = false; continue; }
+        const raiz = O[t.osso].localToWorld(t.local.clone());
+        if (!t.ok) { t.pts.forEach((p, i) => { p.copy(raiz).add(V(0, -i * t.seg, 0)); t.ant[i].copy(p); }); t.ok = true; }
+        t.pts[0].copy(raiz); t.ant[0].copy(raiz);
+        for (let i = 1; i < t.pts.length; i++) { const p = t.pts[i], a = t.ant[i], vx = (p.x - a.x) * 0.985, vy = (p.y - a.y) * 0.985, vz = (p.z - a.z) * 0.985; a.copy(p); p.x += vx; p.y += vy + g.y * dt * dt; p.z += vz; }
+        for (let it = 0; it < 4; it++) for (let i = 1; i < t.pts.length; i++) {
+          const a = t.pts[i - 1], b = t.pts[i], d = t1.copy(b).sub(a), l = d.length() || 1e-4, k = (l - t.seg) / l;
+          if (i === 1) b.addScaledVector(d, -k); else { a.addScaledVector(d, k * 0.5); b.addScaledVector(d, -k * 0.5); }
+          if (b.y < 0.01) b.y = 0.01;
+        }
+        for (let i = 0; i < t.pts.length; i++) {
+          const p = t.pts[i], dir = t2.copy(t.pts[Math.min(i + 1, t.pts.length - 1)]).sub(t.pts[Math.max(i - 1, 0)]).normalize(), s = t3.crossVectors(dir, t4.copy(camera.position).sub(p)).normalize().multiplyScalar(t.larg * 0.5);
+          t.pos[i * 6] = p.x - s.x; t.pos[i * 6 + 1] = p.y - s.y; t.pos[i * 6 + 2] = p.z - s.z; t.pos[i * 6 + 3] = p.x + s.x; t.pos[i * 6 + 4] = p.y + s.y; t.pos[i * 6 + 5] = p.z + s.z;
+        }
+        t.m.geometry.attributes.position.needsUpdate = true; t.m.geometry.computeVertexNormals();
+      }
+    }
+    return { atualizar, lista };
+  })();
+
+  return { S, atualizar, membros };
+})();
+function animateCreature(dt, time) { ANIM.atualizar(dt, time); }
+
+/* ---------------------------------------------------------------
+   CRIATURA · jumpscare em tempo real (modelo 3D, não imagem)
+   Continua do ponto onde ele te alcançou: a câmera é puxada para o rosto dele,
+   o campo de visão fecha, ele avança com a mandíbula escancarada e as mãos
+   entram pelos lados; tremor, estrobo da lanterna, grito distorcido e corte seco.
+   Intensidade ajustável (SUAVE / NORMAL / INTENSA) nas opções.
+   --------------------------------------------------------------- */
+const SUSTO = (() => {
+  const CS = CRIATURA_CFG.susto;
+  const S = { ativo: false, t: 0, fov0: 70, k: 0.7, cortou: false };
+  const intensidade = () => CS.intensidade[typeof OPT !== 'undefined' && OPT.scare !== undefined ? OPT.scare : 1];
+  function distorcido(buf, g) {
+    if (!A.ctx || !buf) return;
+    const ctx = A.ctx, src = ctx.createBufferSource(), ws = ctx.createWaveShaper(), gn = ctx.createGain(), n = 1024, curva = new Float32Array(n), kk = 30;
+    for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; curva[i] = (1 + kk) * x / (1 + kk * Math.abs(x)); }
+    ws.curve = curva; src.buffer = buf; src.playbackRate.value = 0.82; gn.gain.value = 0.5 * g;
+    src.connect(ws).connect(gn).connect(A.master); src.start();
+  }
+  function iniciar() {
+    S.ativo = true; S.t = 0; S.cortou = false; S.fov0 = camera.fov; S.k = intensidade();
+    AI.acao = 'bote'; AI.olharPara = camera.position; AI.speed = 0; AI.path = [];
+    distorcido(A.sfx_grito, 1.2 * S.k);
+    if (A.ctx && A.sfx_rosnado) playBuf(A.sfx_rosnado, { gain: 0.9 * S.k, rate: 0.75 });
+  }
+  const _h = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), UPV = new THREE.Vector3(0, 1, 0);
+  function atualizar(dt, time) {
+    P.deathT += dt; S.t += dt; const t = S.t, k = S.k, cp = camera.position;
+    // avança de verdade até o rosto (a partir de onde estava)
+    const dir = _h.set(AI.pos.x - cp.x, 0, AI.pos.z - cp.z), d = dir.length() || 1; dir.divideScalar(d);
+    const nd = lerp(d, t < 0.1 ? 0.95 : 0.36, 1 - Math.exp(-dt * (t < 0.1 ? 5 : 16)));
+    AI.pos.set(cp.x + dir.x * nd, 0, cp.z + dir.z * nd); AI.yaw = Math.atan2(cp.x - AI.pos.x, cp.z - AI.pos.z);
+    animateCreature(dt, time);
+    // câmera arrancada para encarar a cabeça dele
+    const hp = C.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.05, 0));
+    _q.setFromRotationMatrix(_m.lookAt(cp, hp, UPV)); camera.quaternion.slerp(_q, Math.min(1, dt * (t < 0.15 ? 9 : 22)));
+    camera.fov = lerp(camera.fov, CS.fov + (1 - k) * 12, Math.min(1, dt * 7)); camera.updateProjectionMatrix();
+    if (!S.cortou) {
+      const tre = 0.045 * k * (t < 0.62 ? 1 : 0.3);
+      cp.x += (Math.random() - 0.5) * tre; cp.y += (Math.random() - 0.5) * tre;
+      if (t > 0.42 && t < 0.62) cp.y -= dt * 0.9 * k;                                   // puxão para baixo
+      CAM.trauma = k; DANGER = 1;
+      if (k >= 0.7 && t > 0.08 && t < 0.6) flash.intensity = Math.random() < 0.45 ? 0 : CRIATURA_CFG.susto.estrobo || 160;
+    }
+    // corte seco para o preto, com silêncio súbito
+    if (t >= CS.duracao && !S.cortou) {
+      S.cortou = true; $('fade').style.transition = 'none'; $('fade').style.opacity = 1; flash.intensity = 0;
+      if (A.ctx) { const g = A.master.gain, n = A.ctx.currentTime; g.cancelScheduledValues(n); g.setValueAtTime(0.0001, n); g.setTargetAtTime(OPT.vol / 100 * 0.9, n + 0.9, 0.4); }
+    }
+    if (P.deathT > 1.6 && $('dead').style.display !== 'flex') { $('dead').style.display = 'flex'; document.exitPointerLock(); }
+  }
+  function terminar() {
+    if (!S.ativo) return; S.ativo = false; camera.fov = S.fov0; camera.updateProjectionMatrix(); AI.acao = null; AI.olharPara = null;
+  }
+  return { S, iniciar, atualizar, terminar };
+})();
+
+/* ---------------------------------------------------------------
+   CRIATURA · ferramentas de desenvolvimento (só com ?dev na URL ou localStorage formol_dev=1)
+   F9 painel · F7 traz a criatura 6 m à frente · Alt+1 fim de corredor · Alt+2 espiar · Alt+3 cruzar
+   Alt+4 espreitar · Alt+5 perseguir · Alt+6 fugir · Alt+7 jumpscare · Alt+8 congelar · Alt+9 variante · Alt+0 pausa a IA
+   --------------------------------------------------------------- */
+const CRIATURA_DEBUG = (() => {
+  let ativo = false; try { ativo = /[?&]dev\b/.test(location.search) || localStorage.getItem('formol_dev') === '1'; } catch (e) { }
+  if (!ativo) return { ativo: false, atualizar() { } };
+  const D = { visivel: true, fps: 60, msIA: 0, pausaIA: false };
+  const box = document.createElement('div'); box.style.cssText = 'position:fixed;right:8px;top:8px;z-index:40;background:rgba(0,0,0,.78);color:#cfe;font:11px monospace;padding:6px;pointer-events:none;white-space:pre';
+  const cv = document.createElement('canvas'); cv.width = cv.height = 300; box.appendChild(cv); const txt = document.createElement('div'); box.appendChild(txt); document.body.appendChild(box);
+  const g = cv.getContext('2d');
+  const orig = AI.update;
+  AI.update = function (dt) { if (D.pausaIA) { this.speed = 0; return; } const t0 = performance.now(); orig.call(this, dt); D.msIA += (performance.now() - t0 - D.msIA) * 0.1; };
+  renderer.info.autoReset = false;
+  addEventListener('keydown', e => {
+    if (e.code === 'F9') { e.preventDefault(); D.visivel = !D.visivel; box.style.display = D.visivel ? 'block' : 'none'; }
+    if (e.code === 'F7') { e.preventDefault(); const f = new THREE.Vector3(Math.sin(P.yaw) * -1, 0, Math.cos(P.yaw) * -1); const c = center(...cellOf(P.pos.clone().addScaledVector(f, 6))); if (!blocked[idx(...cellOf(c))]) { AI.pos.copy(c); AI.path = []; AI.setState('patrol'); AI.grace = 0; } }
+    if (!e.altKey) return;
+    const a = { Digit1: () => TENSAO.APARICOES.fimCorredor(), Digit2: () => TENSAO.APARICOES.espiar(), Digit3: () => TENSAO.APARICOES.cruzar(), Digit4: () => TENSAO.APARICOES.espreitar(),
+      Digit5: () => { AI.grace = 0; AI.lastKnown = P.pos.clone(); AI.lastSeenT = 0; AI.setState('chase'); }, Digit6: () => AI.flee(CFG.creature.fleeTime, true), Digit7: () => killPlayer('grab'),
+      Digit8: () => { ANIM.S.congelado = 5; }, Digit9: () => IA.sortearVariante(), Digit0: () => { D.pausaIA = !D.pausaIA; } }[e.code];
+    if (a) { e.preventDefault(); const r = a(); msg('[dev] ' + e.code.slice(5) + (r === false ? ' — sem lugar válido' : ''), 1.5); }
+  });
+  const ESC = 6;
+  function desenhar() {
+    g.fillStyle = '#050807'; g.fillRect(0, 0, 300, 300);
+    const [cx, cz] = cellOf(AI.pos), x0 = cx - 25, z0 = cz - 25, px = (x, z) => [(x / CS - x0) * ESC, (z / CS - z0) * ESC];
+    for (let z = 0; z < 50; z++) for (let x = 0; x < 50; x++) {
+      const gx = x0 + x, gz = z0 + z; if (!inb(gx, gz)) continue;
+      const v = grid[idx(gx, gz)], l = lightGrid[idx(gx, gz)];
+      g.fillStyle = v === '#' ? '#2b3230' : v === 'X' ? '#8a6a1a' : `rgb(${10 + l * 70 | 0},${12 + l * 70 | 0},${10 + l * 50 | 0})`; g.fillRect(x * ESC, z * ESC, ESC, ESC);
+    }
+    const [ax, az] = px(AI.pos.x, AI.pos.z), fov = 1.1, alc = 25 / CS * ESC;
+    g.fillStyle = AI.canSee ? 'rgba(255,60,40,.25)' : 'rgba(255,200,60,.12)'; g.beginPath(); g.moveTo(ax, az); g.arc(ax, az, alc, Math.PI / 2 - AI.yaw - fov, Math.PI / 2 - AI.yaw + fov); g.fill();
+    g.strokeStyle = 'rgba(120,180,255,.35)'; g.setLineDash([3, 3]); g.beginPath(); g.arc(ax, az, 14 / CS * ESC, 0, 7); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = '#ffd040'; g.beginPath(); g.moveTo(ax, az); for (const i of AI.path) { const c = center(i % W, (i / W) | 0); g.lineTo(...px(c.x, c.z)); } g.stroke();
+    for (const s of IA.MEM.sons) { const [sx, sz] = px(s.pos.x, s.pos.z); g.fillStyle = `rgba(255,140,40,${Math.max(0.1, 1 - (IA.agora() - s.t) / 40)})`; g.fillRect(sx - 2, sz - 2, 4, 4); }
+    if (AI.lastKnown) { const [lx, lz] = px(AI.lastKnown.x, AI.lastKnown.z); g.strokeStyle = '#4ff'; g.beginPath(); g.moveTo(lx - 4, lz - 4); g.lineTo(lx + 4, lz + 4); g.moveTo(lx + 4, lz - 4); g.lineTo(lx - 4, lz + 4); g.stroke(); }
+    const [jx, jz] = px(P.pos.x, P.pos.z); g.fillStyle = '#fff'; g.beginPath(); g.arc(jx, jz, 3, 0, 7); g.fill();
+    g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(jx, jz); g.lineTo(jx - Math.sin(P.yaw) * 10, jz - Math.cos(P.yaw) * 10); g.stroke();
+    g.fillStyle = '#f33'; g.beginPath(); g.arc(ax, az, 4, 0, 7); g.fill();
+  }
+  function atualizar(dt) {
+    D.fps += (1 / Math.max(dt, 1e-3) - D.fps) * 0.05;
+    if (!D.visivel) { renderer.info.reset(); return; }
+    desenhar();
+    const ri = renderer.info.render, S = ANIM.S, T = TENSAO.T;
+    txt.textContent = [
+      `estado ${AI.state}${D.pausaIA ? ' (IA PAUSADA)' : ''}  variante ${IA.VARIANTE.nome}${IA.VARIANTE.territorio ? ' [' + IA.VARIANTE.territorio + ']' : ''}`,
+      `tensão ${T.v.toFixed(2)} ${T.fase}  próx. evento ${T.proxEvento.toFixed(0)}s  último ${T.ultimo || '-'}`,
+      `vel ${AI.speed.toFixed(2)}  persegue ${IA.PER.v.toFixed(2)}${IA.PER.surto > 0 ? ' SURTO' : ''}  suspeita ${AI.suspicion.toFixed(0)}  vê ${AI.canSee ? 'SIM' : 'não'}`,
+      `dist ${AI.pos.distanceTo(P.pos).toFixed(1)}m  pos ${AI.pos.x.toFixed(1)},${AI.pos.z.toFixed(1)}  luz ${lightAt(AI.pos).toFixed(2)}  travou ${IA.travamentos}x`,
+      `marcha ${S.marcha}  ação ${S.acao || '-'} (${S.acaoK.toFixed(2)})  congelado ${S.congelado > 0 ? S.congelado.toFixed(1) : '-'}  agito ${S.agito.toFixed(2)}`,
+      `malha ${C.pele.visible ? 'ALTA' : 'LOD'} (${C.tris.join('/')} tris)  ossos ${C.esqueleto.bones.length}  gerada em ${C.msGeracao.toFixed(0)}ms`,
+      `fps ${D.fps.toFixed(0)}  chamadas ${ri.calls}  triângulos ${ri.triangles}  IA ${D.msIA.toFixed(2)}ms`
+    ].join('\n');
+    renderer.info.reset();
+  }
+  return { ativo: true, D, atualizar };
+})();
+
 
 /* ---------------------------------------------------------------
    INPUT
@@ -2900,13 +4150,13 @@ $('again').onclick = () => location.reload();
 let MODE = 'splash';           // splash | menu | intro | game
 function loadJ(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
 function saveJ(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
-const OPT = Object.assign({ vol: 80, sens: 100, bright: 100, shake: 0, subs: true, narr: true, hard: false, gfx: 2, noLight: false }, loadJ('formol_opts') || {});
+const OPT = Object.assign({ vol: 80, sens: 100, bright: 100, shake: 0, subs: true, narr: true, hard: false, gfx: 2, noLight: false, scare: 1 }, loadJ('formol_opts') || {});
 function applyOpts() {
   CAM.li = OPT.shake; CAM.level = SHAKE_LEVELS[OPT.shake][0];
   if (A.master) A.master.gain.setTargetAtTime(OPT.vol / 100 * 0.9, A.ctx.currentTime, 0.05);
   $('o_vol').value = OPT.vol; $('o_sens').value = OPT.sens; $('o_bright').value = OPT.bright;
   $('o_shake').textContent = SHAKE_LEVELS[OPT.shake][1]; $('o_subs').textContent = OPT.subs ? 'LIGADAS' : 'DESLIGADAS'; $('o_narr').textContent = OPT.narr ? 'LIGADA' : 'DESLIGADA'; $('o_hard').textContent = OPT.hard ? 'PESADELO' : 'NORMAL';
-  $('o_gfx').textContent = ['BAIXA', 'MÉDIA', 'ALTA'][OPT.gfx]; $('o_nolight').textContent = !loadJ('formol_beaten') ? 'BLOQUEADO — ZERE O JOGO' : OPT.noLight ? 'SEM LANTERNA' : 'NORMAL';
+  $('o_gfx').textContent = ['BAIXA', 'MÉDIA', 'ALTA', 'ULTRA'][OPT.gfx]; $('o_scare').textContent = ['SUAVE', 'NORMAL', 'INTENSA'][OPT.scare]; $('o_nolight').textContent = !loadJ('formol_beaten') ? 'BLOQUEADO — ZERE O JOGO' : OPT.noLight ? 'SEM LANTERNA' : 'NORMAL';
   setTimeout(applyGfx, 0);
   saveJ('formol_opts', OPT);
 }
@@ -2916,15 +4166,16 @@ $('o_bright').oninput = e => { OPT.bright = +e.target.value; applyOpts(); };
 $('o_shake').onclick = () => { OPT.shake = (OPT.shake + 1) % SHAKE_LEVELS.length; applyOpts(); uiSfx('sel'); };
 $('o_subs').onclick = () => { OPT.subs = !OPT.subs; applyOpts(); uiSfx('sel'); };
 $('o_narr').onclick = () => { OPT.narr = !OPT.narr; applyOpts(); uiSfx('sel'); };
-$('o_gfx').onclick = () => { OPT.gfx = (OPT.gfx + 1) % 3; applyOpts(); uiSfx('sel'); };
+$('o_gfx').onclick = () => { OPT.gfx = (OPT.gfx + 1) % 4; applyOpts(); uiSfx('sel'); };
+$('o_scare').onclick = () => { OPT.scare = (OPT.scare + 1) % 3; applyOpts(); uiSfx('sel'); };
 $('o_nolight').onclick = () => { if (!loadJ('formol_beaten')) { uiSfx('hover'); return; } OPT.noLight = !OPT.noLight; applyOpts(); uiSfx('sel'); };
 let gfxApplied = -1;
 function applyGfx() {
   const q = OPT.gfx; if (gfxApplied === q) return; gfxApplied = q;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, [0.7, 1, 1.25][q])); renderer.setSize(innerWidth, innerHeight); ppResize();
+  renderer.setPixelRatio(Math.min(devicePixelRatio, [0.7, 1, 1.25, 1.5][q])); renderer.setSize(innerWidth, innerHeight); ppResize();
   const sh = q > 0; flash.castShadow = sh;
   if (renderer.shadowMap.enabled !== sh) { renderer.shadowMap.enabled = sh; scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); }); }
-  const ms = q === 2 ? 2048 : 1024; if (flash.shadow.mapSize.x !== ms) { flash.shadow.mapSize.set(ms, ms); if (flash.shadow.map) { flash.shadow.map.dispose(); flash.shadow.map = null; } }
+  const ms = q >= 2 ? 2048 : 1024; if (flash.shadow.mapSize.x !== ms) { flash.shadow.mapSize.set(ms, ms); if (flash.shadow.map) { flash.shadow.map.dispose(); flash.shadow.map = null; } }
 }
 $('o_hard').onclick = () => { OPT.hard = !OPT.hard; applyOpts(); uiSfx(OPT.hard ? 'start' : 'sel'); };
 
@@ -3185,7 +4436,7 @@ function startGame() {
   AI.pos.copy(PROG.ch >= 4 ? center(20, 35) : PROG.ch >= 2 ? center(38, 3) : center(9, 30)); AI.state = 'patrol'; AI.path = []; AI.speed = 0; AI.burnAcc = 0; AI.grace = PROG.ch >= 2 ? 12 : 25; C.root.visible = true;
   AI.level = levelFor(); if (PROG.ch === 4 && PROG.gateOpen) { DAWN.phase = 'run'; DAWN.t = CFG.monster ? 0 : CFG.dawnTime - 20; AI.ignition = true; }
   P.pos.copy(spawnPoint()); P.yaw = PROG.ch >= 2 ? -Math.PI / 2 : 0; P.pitch = 0; fl.on = true;
-  chapterGates(); if (PROG.ch < 4) AI.pos.copy(aiSpawnFar()); AI.hintFocus = false;
+  chapterGates(); if (PROG.ch < 4) AI.pos.copy(aiSpawnFar()); AI.hintFocus = false; IA.sortearVariante(); TENSAO.reiniciar();
   playing = true; stats.t0 = performance.now(); P.region = '';
   if (document.pointerLockElement !== canvas) { lock(); if (!noLock) msg('Clique na tela para controlar a câmera.', 4); }
   chapterBegin(PROG.ch); STATS.seen = 0;
@@ -3345,11 +4596,11 @@ function killPlayer(kind) {
   // posiciona a criatura colada no rosto do jogador
   const cp = camera.position, dx = AI.pos.x - cp.x, dz = AI.pos.z - cp.z, dl = Math.hypot(dx, dz) || 1;
   AI.pos.set(cp.x + dx / dl * 1.15, 0, cp.z + dz / dl * 1.15); AI.yaw = Math.atan2(cp.x - AI.pos.x, cp.z - AI.pos.z);
-  C.root.position.set(AI.pos.x, 0, AI.pos.z); C.root.rotation.set(0, AI.yaw, 0); C.root.visible = true; C.spine.rotation.x = 0.85; C.neck.rotation.x = -0.2; C.head.rotation.set(0.2, 0, 0.35);
-  C.arms.forEach(a => { a.sh.rotation.x = -1.9; a.el.rotation.x = -0.6; });
+  C.root.visible = true; SUSTO.iniciar(kind);
   P.deathT = 0; $('fade').style.transition = 'none'; PHANTOM.visible = false;
 }
 function respawn() {
+  SUSTO.terminar(); TENSAO.reiniciar(); IA.sortearVariante();
   if (P.vel) P.vel.set(0, 0, 0); CAM.trauma = 0;
   P.dead = false; P.pos.copy(spawnPoint()); AI.ambushWait = 0; AI.ambush = false; P.yaw = 0; P.pitch = 0; P.crouch = false; P.stamina = 1;
   P.installed = checkpoint.installed; fl.battery = checkpoint.battery; fl.on = true;
@@ -3766,7 +5017,7 @@ function startDawnRun() {
 }
 function sunrise() {
   DAWN.phase = 'sun'; AI.ignition = false; AI.state = 'sunwalk'; AI.path = []; AI.t = 0; AI.goTo(center(30, 46), false);
-  STREET.active = true; scene.background = new THREE.Color(0x2a2a3a); SUN.castShadow = OPT.gfx === 2;
+  STREET.active = true; scene.background = new THREE.Color(0x2a2a3a); SUN.castShadow = OPT.gfx >= 2;
   msg('06:04.', 3);
   setTimeout(() => msg('O sol nasce sobre o pátio. Ele para. Pela primeira vez em cinco anos, ele vê o dia.', 6), 3000);
   if (PROG.heard7) { setTimeout(() => radio([15, 16], () => radio([8], null, true), true), 6500); }
@@ -4632,7 +5883,7 @@ function updateFlashlight(dt, time) {
     }
   }
   if (onHim > 0 && focusing) {
-    burning = true; AI.slow = 0.25; AI.lightExp += dt;
+    burning = true; AI.slow = 0.25; AI.lightExp += dt; if (AI.state !== 'recoil') AI.acao = 'recuo';
     if (AI.state === 'patrol' || AI.state === 'investigate') { AI.lastKnown = P.pos.clone(); AI.suspicion = 100; }
     if (Math.random() < dt * 20) puff(AI.headPos(_v2), 1, true);
     if (AI.lightExp >= CFG.creature.focusTime) {
@@ -4640,13 +5891,11 @@ function updateFlashlight(dt, time) {
       const hp = AI.headPos(_v2); AI.flee(CFG.creature.fleeTime, true); SFX.scream(1.5); puff(hp, 12, false); addTrauma(0.2);
       if (time - AI.fleeMsgT > 20) { msg('Ele fugiu do foco. Vai voltar.', 2.2); AI.fleeMsgT = time; }
     }
-  } else AI.lightExp = Math.max(0, AI.lightExp - dt * 1.2);
+  } else { AI.lightExp = Math.max(0, AI.lightExp - dt * 1.2); if (AI.acao === 'recuo' && AI.state !== 'recoil') AI.acao = null; }
   AI.burnAcc = AI.lightExp;
   if (AI.state === 'chase' && !AI.hintFocus && !P.dead) { AI.hintFocus = true; msg('ELE TE VIU. Mire nele e SEGURE O BOTÃO DIREITO (foco) por 2 segundos.', 6); }
   // olhos: pupilas contraem com luz, brilho reflexivo
-  C.eyes.forEach(e => e.userData.pupil.scale.setScalar(lerp(e.userData.pupil.scale.x, beamOnEyes > 0 ? 0.25 : 1.1, dt * 6)));
-  C.eyeGlow.material.opacity = beamOnEyes * 0.9 + (lightAt(AI.pos) < 0.2 ? 0.08 : 0);
-  C.eyeMat.color.setRGB(0.75 + beamOnEyes * 0.25, 0.78 + beamOnEyes * 0.2, 0.72 + beamOnEyes * 0.2);
+  C.luzNosOlhos(beamOnEyes, dt); CRIATURA_MAT.U.uQueima.value = lerp(CRIATURA_MAT.U.uQueima.value, burning ? 1 : 0, Math.min(1, dt * 6));
   if (A.ctx) A.sizzleG.gain.setTargetAtTime(burning ? 0.35 : 0, A.ctx.currentTime, 0.04);
   // HUD
   $('batt').firstChild.style.width = fl.battery + '%'; $('batt_t').textContent = Math.ceil(fl.battery) + '%';
@@ -4693,8 +5942,7 @@ function updateAudio(dt, time) {
   const hideMuffle = P.hidden ? 0.5 : 1;
   const st = AI.state;
   const growl = (st === 'dead' || (AI.ambush && st === 'patrol') ? 0.02 : st === 'chase' || st === 'dying' ? 0.9 : st === 'hunt' || st === 'search' ? 0.55 : st === 'recoil' ? 0.3 : 0.35) * hideMuffle;
-  A.growlG.gain.setTargetAtTime(growl, t, 0.2); A.growlOsc.frequency.setTargetAtTime(st === 'chase' ? 62 : 44, t, 0.3); A.breathLfo.frequency.setTargetAtTime(st === 'chase' ? 2.2 : 0.35, t, 0.3);
-  A.dragG.gain.setTargetAtTime(Math.min(1, AI.speed / 3) * 0.15 * hideMuffle * Math.max(0, 1 - AI.pos.distanceTo(P.pos) / 14), t, 0.1);   // correias arrastando: só quando ele está perto
+  A.growlG.gain.setTargetAtTime(growl * CRIATURA_AUDIO.fatorRosnado(), t, 0.2); A.growlOsc.frequency.setTargetAtTime(st === 'chase' ? 62 : 44, t, 0.3); A.breathLfo.frequency.setTargetAtTime(st === 'chase' ? 2.2 : 0.35, t, 0.3);
   if ((st === 'investigate' || st === 'search') && AI.speed < 0.5 && Math.random() < dt * 2) SFX.tick();
   // perigo → coração, tensão, perseguição
   const d = AI.pos.distanceTo(P.pos);
@@ -4737,13 +5985,7 @@ function frame(now) {
   }
   if (paused || P.won || UI.modal) { renderFrame(time, dt); return; }
   if (P.dead) {
-    P.deathT += dt; const hp = AI.headPos(_v1);
-    AI.anim.jaw = lerp(AI.anim.jaw, 1.0, dt * 4); C.jaw.rotation.x = AI.anim.jaw;
-    const lookAt = new THREE.Matrix4().lookAt(camera.position, hp, new THREE.Vector3(0, 1, 0)); const q = new THREE.Quaternion().setFromRotationMatrix(lookAt);
-    camera.quaternion.slerp(q, Math.min(1, dt * 16)); const ds = 0.03 + 0.06 * Math.max(CAM.level, 0.3); camera.position.x += (Math.random() - .5) * ds; camera.position.y += (Math.random() - .5) * ds; DANGER = 1; CAM.trauma = 1;
-    if (P.deathT < 0.4) camera.position.lerp(hp, dt * 0.7);
-    if (P.deathT > 0.8) $('fade').style.opacity = 1;
-    if (P.deathT > 1.6 && $('dead').style.display !== 'flex') { $('dead').style.display = 'flex'; document.exitPointerLock(); }
+    SUSTO.atualizar(dt, time);
     renderFrame(time, dt); return;
   }
   step(dt, time);
@@ -4756,6 +5998,7 @@ function step(dt, time) {
   updateFlashlight(dt, time);
   AI.update(dt);
   animateCreature(dt, time);
+  TENSAO.atualizar(dt); CRIATURA_AUDIO.atualizar(dt); CRIATURA_DEBUG.atualizar(dt);
   updateLights(dt, time);
   // ignição e porta
   if (AI.ignition) {
@@ -4825,7 +6068,7 @@ function step(dt, time) {
   P.noiseLevel = Math.max(0, P.noiseLevel - dt);
 }
 requestAnimationFrame(frame);
-window.__FORMOL = { A, get paused() { return paused; }, get playing() { return playing; }, pauseGame: () => pauseGame(), quickStart: () => { audioInit(); decodeAssets(); $('splash').style.display = 'none'; $('menu').style.display = 'none'; startGame(); }, get MODE() { return MODE; }, CINE, TORCH, hand, CAM, cycleShake, AI, P, fl, CFG, scene, camera, renderer, LIGHTS, lightGrid, interact, sim: (sec) => { let t = performance.now() / 1000; for (let k = 0; k < sec * 30; k++) { if (P.dead || P.won) break; step(1 / 30, t += 1 / 30); } }, setPaused: v => { paused = v; }, startPlaying: () => { playing = true; stats.t0 = performance.now(); }, killPlayer, respawn, installOne, startIgnition, grid, DOORS_G: () => GATES.map(([k]) => [k, DOORS[k].opening]), stageOpen, applyGates, aiSpawnFar, OBJN, FZ, startFuseGame, fzHit, GEN_ROOMS, CULL, computeLightGrid, PROG, UI, closeModal, DOORS, TAPES, LAMPS, CARD, CONSOLE, FOTO, FUSES, pressInteract, findInteract, regionAt, installLamp, showMap, get blocked() { return blocked; }, W, H, DAWN, CRANK, STREET, playTape, stopTape, TP, sunrise, startDawnRun, playChapter, refreshChapters, openTapeList, CELESTE, SUN, MANDATORY_TAPES, applyLights, THROWN, throwItem, cutscene, CUTS, ACH, EXTRAS, STATS, MUS, setMusic, PHOTOS, DRAWER, PHONE, DEBRIS, PHANTOM, SCARE, answerPhone, stats, OPT, get FEAR() { return FEAR; }, set FEAR(v) { FEAR = v; } };
+window.__FORMOL = { A, get paused() { return paused; }, get playing() { return playing; }, pauseGame: () => pauseGame(), quickStart: () => { audioInit(); decodeAssets(); $('splash').style.display = 'none'; $('menu').style.display = 'none'; startGame(); }, get MODE() { return MODE; }, CINE, TORCH, hand, CAM, cycleShake, AI, P, fl, CFG, scene, camera, renderer, LIGHTS, lightGrid, interact, sim: (sec) => { let t = performance.now() / 1000; for (let k = 0; k < sec * 30; k++) { if (P.dead || P.won) break; step(1 / 30, t += 1 / 30); } }, setPaused: v => { paused = v; }, startPlaying: () => { playing = true; stats.t0 = performance.now(); }, killPlayer, respawn, installOne, startIgnition, grid, C, CRIATURA_MAT, ANIM, IA, TENSAO, SUSTO, CRIATURA_AUDIO, DOORS_G: () => GATES.map(([k]) => [k, DOORS[k].opening]), stageOpen, applyGates, aiSpawnFar, OBJN, FZ, startFuseGame, fzHit, GEN_ROOMS, CULL, computeLightGrid, PROG, UI, closeModal, DOORS, TAPES, LAMPS, CARD, CONSOLE, FOTO, FUSES, pressInteract, findInteract, regionAt, installLamp, showMap, get blocked() { return blocked; }, W, H, DAWN, CRANK, STREET, playTape, stopTape, TP, sunrise, startDawnRun, playChapter, refreshChapters, openTapeList, CELESTE, SUN, MANDATORY_TAPES, applyLights, THROWN, throwItem, cutscene, CUTS, ACH, EXTRAS, STATS, MUS, setMusic, PHOTOS, DRAWER, PHONE, DEBRIS, PHANTOM, SCARE, answerPhone, stats, OPT, get FEAR() { return FEAR; }, set FEAR(v) { FEAR = v; } };
 })();
 </script>
 </body>

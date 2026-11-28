@@ -1,0 +1,16 @@
+{
+  "name": "formol-testes",
+  "private": true,
+  "description": "Testes automáticos do FORMOL (Playwright controlando o Chrome instalado). Rode 'npm install' uma vez nesta pasta.",
+  "scripts": {
+    "build": "node ../ferramentas/build.js",
+    "partida": "node partida_completa.js",
+    "terror": "node terror.js",
+    "extras": "node extras.js",
+    "saves": "node saves.js",
+    "todos": "node ../ferramentas/build.js && node saves.js && node terror.js && node extras.js && node partida_completa.js"
+  },
+  "devDependencies": {
+    "playwright-core": "1.48.2"
+  }
+}

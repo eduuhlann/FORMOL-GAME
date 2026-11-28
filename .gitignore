@@ -1,0 +1,4 @@
+node_modules/
+codigo-fonte/testes/capturas/
+codigo-fonte/testes/package-lock.json
+.env

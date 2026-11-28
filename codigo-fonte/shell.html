@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FORMOL — Protótipo</title>
+<title>FORMOL</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@300;400&family=Special+Elite&display=swap" rel="stylesheet">
 <style>
@@ -30,6 +30,7 @@
   #doc .paper.letter{background:#e2dac4}
   #doc h4{margin:0 0 16px;font-size:13px;letter-spacing:.22em;font-weight:normal;opacity:.85}
   #doc_b{white-space:pre-line}
+  #doc_img{display:none;width:100%;max-height:46vh;object-fit:contain;margin:0 0 16px;box-shadow:0 6px 24px rgba(0,0,0,.45);transform:rotate(.6deg)}
   #doc .k{margin-top:20px;font:300 11px Oswald,sans-serif;letter-spacing:.35em;opacity:.55;text-align:right}
   #chap{position:fixed;inset:0;z-index:23;display:none;flex-direction:column;align-items:center;justify-content:center;background:#000;opacity:0;transition:opacity 1.2s;text-align:center;padding:0 8vw}
   #chap_n{font:300 14px Oswald,sans-serif;letter-spacing:.6em;color:#8fa39b}
@@ -40,6 +41,7 @@
   #walk{position:fixed;right:24px;top:18px;font:300 12px Oswald,sans-serif;letter-spacing:.22em;color:#d9e3dc;opacity:0;transition:opacity .4s;text-align:right;text-shadow:0 0 4px #000;pointer-events:none;animation:pulse 2.4s infinite}
   #walk small{display:block;font-size:10px;opacity:.6;margin-top:3px}
   body.paused #tsub,body:not(.ingame) #walk{display:none}
+  body.cutscene #hud,body.cutscene #obj,body.cutscene #prompt,body.cutscene #cross,body.cutscene #zone,body.cutscene #msg,body.cutscene #walk{display:none}
   .chapList li small,.tapeList li{font-size:12px}
   .chapList li{display:flex!important;flex-direction:column;align-items:flex-start}
   .chapList li small{opacity:.6;letter-spacing:.25em;margin-top:2px}
@@ -155,7 +157,7 @@
 <div id="map"><canvas id="mapc" width="660" height="500"></canvas></div>
 <div id="tsub"></div>
 <div id="walk"></div>
-<div id="doc"><div class="paper" id="doc_p"><h4 id="doc_t"></h4><div id="doc_b"></div><div class="k">E · FECHAR</div></div></div>
+<div id="doc"><div class="paper" id="doc_p"><h4 id="doc_t"></h4><img id="doc_img" alt=""><div id="doc_b"></div><div class="k">E · FECHAR</div></div></div>
 <div id="chap"><div id="chap_n"></div><div id="chap_t"></div><div id="chap_b"></div><div id="chap_k">PRESSIONE E PARA CONTINUAR</div></div>
 <div id="fade" class="ov"></div>
 
@@ -206,7 +208,7 @@
       <span>C</span><span>agachar</span><span>F</span><span>ligar / desligar a lanterna</span>
       <span>BOTÃO DIREITO</span><span>foco concentrado — queima o rosto dele</span>
       <span>E</span><span>interagir · ler · esconder · segure para instalar fusível/lâmpada</span>
-      <span>T</span><span>parar a fita do walkman</span><span>G</span><span>acender e jogar sinalizador</span><span>Q</span><span>jogar garrafa (distrai com barulho)</span><span>CONTROLE</span><span>analógicos · A interagir · B agachar · X lanterna · RT foco · RB sinalizador · LT garrafa · Y mapa</span><span>TAB</span><span>mapa de evacuação</span><span>V</span><span>balanço da câmera</span><span>ESC</span><span>pausa</span>
+      <span>T</span><span>parar a fita do walkman</span><span>RODA DO MOUSE</span><span>↓ guardar a lanterna · ↑ pegar de volta</span><span>Q</span><span>jogar garrafa (distrai com barulho)</span><span>CONTROLE</span><span>analógicos · A interagir · B agachar · X lanterna · RT foco · LT garrafa · Y mapa</span><span>TAB</span><span>mapa de evacuação</span><span>V</span><span>balanço da câmera</span><span>ESC</span><span>pausa</span>
     </div>
     <div class="back">ESC · VOLTAR</div>
   </div>
@@ -264,7 +266,7 @@
 </div>
 <div id="dead" class="screen" style="display:none"><h1 class="red" style="font-size:44px">ELE TE ACHOU</h1><h2 id="dead_sub">VOLTANDO AO ÚLTIMO CHECKPOINT</h2><button class="btn" id="retry">TENTAR DE NOVO</button></div>
 <div id="win" class="screen" style="display:none;background:radial-gradient(ellipse at center,#3a2414 0%,#000 80%)"><h1 style="font-size:44px" id="win_title">VOCÊ ESCAPOU</h1><h2 id="win_sub"></h2><div id="win_txt"></div><div id="win_stats"></div>
-<div id="roll"><div class="r">FORMOL<br>INSTITUTO SÃO LÁZARO · 1987<b>DIREÇÃO, DESIGN, CÓDIGO, ARTE E SOM</b>eduuhlann<b>VOZES (ELEVENLABS)</b>Narrador — Carlos<br>Elias Prado — Brian<br>Enf. Celeste Amaral Reis — Matilda<br>Dr. Antônio Varela — George<br>Tomás Aurélio Reis — Liam<br>Vigia Osmar — Bill<br>Sr. Reis — Daniel<b>EFEITOS E TRILHA</b>ElevenLabs Sound Effects<br>Web Audio procedural<b>MOTOR</b>Three.js (MIT)<b>EM MEMÓRIA DE</b>todos os pacientes do Programa Noite Longa<br><br>Obrigado por jogar.</div></div>
+<div id="roll"><div class="r">FORMOL<br>INSTITUTO SÃO LÁZARO · 1987<b>DIREÇÃO, DESIGN, CÓDIGO, ARTE E SOM</b>eduuhlann<b>VOZES (ELEVENLABS)</b>Narrador (o eletricista) — Eric<br>Enf. Celeste Amaral Reis — Matilda<br>Dr. Antônio Varela — George<br>Tomás Aurélio Reis — Will (fitas) · Liam (sussurros)<br>Vigia Osmar — Bill<br>Sr. Reis — Daniel<b>EFEITOS E TRILHA</b>ElevenLabs Sound Effects<br>Web Audio procedural<b>MOTOR</b>Three.js (MIT)<b>EM MEMÓRIA DE</b>todos os pacientes do Programa Noite Longa<br><br>Obrigado por jogar.</div></div>
 <button class="btn" id="again">JOGAR DE NOVO</button></div>
 
 <script>/*THREE*/</script>

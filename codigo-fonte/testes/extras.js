@@ -37,7 +37,7 @@ const S = require('path').join(__dirname, 'capturas'); require('fs').mkdirSync(S
   await ev(() => window.__FORMOL.cutscene(window.__FORMOL.CUTS.varela, () => { window.__cutDone = true; })); await p.waitForTimeout(2500); await p.screenshot({ path: S + '/x_cut.png' });
   log('modo durante cutscene:', await ev(() => window.__FORMOL.MODE)); await p.waitForTimeout(6000); log('cutscene terminou:', await ev(() => !!window.__cutDone), await ev(() => window.__FORMOL.MODE));
   await ev(() => { const F = window.__FORMOL; F.PROG.ch = 4; F.PROG.heard7 = false; F.applyLights(); F.P.pos.set(30 * 2 + 1, 0, 45 * 2 + 1); F.AI.state = 'patrol'; F.AI.pos.set(28 * 2 + 1, 0, 40 * 2 + 1); F.startDawnRun(); F.AI.grace = 9999; F.DAWN.t = 74.5; F.sim(1); for (let i = 0; i < 8; i++) F.sim(4); });
-  log('final sombrio: celeste visível?', await ev(() => window.__FORMOL.CELESTE.visible), '| IA', await ev(() => window.__FORMOL.AI.state));
+  log('final sombrio: annah anda para', await ev(() => window.__FORMOL.ANNAH.userData.anda), '| IA', await ev(() => window.__FORMOL.AI.state));
   await ev(() => { const F = window.__FORMOL; F.P.pos.set(30 * 2 + 1, 0, 48 * 2 + 0.6); F.P.yaw = Math.PI; F.sim(0.2); F.pressInteract(); }); await p.waitForTimeout(1500);
   log('tela final:', await p.textContent('#win_title'), '|', (await p.textContent('#win_stats')).slice(0, 90));
   await p.screenshot({ path: S + '/x_win.png' });

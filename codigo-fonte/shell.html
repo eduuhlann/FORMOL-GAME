@@ -77,6 +77,7 @@
   #objnew{position:fixed;left:50%;top:4%;transform:translateX(-50%);text-align:center;pointer-events:none;opacity:0;transition:opacity .7s;text-shadow:0 0 10px #000,0 0 3px #000;max-width:80vw}
   #objnew small{display:block;font-size:11px;letter-spacing:6px;color:#f0b35a;margin-bottom:7px}
   #objnew b{font-size:21px;letter-spacing:3px;font-weight:normal;color:#f2ead8}
+  #obj .dia{color:#d6b34a;opacity:.85}
   #obj .ol{font-size:10px;letter-spacing:4px;color:#f0b35a;opacity:.85}
   body.paused #objnew,body:not(.ingame) #objnew,body.cutscene #objnew,body.keypad #objnew,body.fusegame #objnew{display:none}
   body.fusegame #cross,body.fusegame #prompt,body.fusegame #hud,body.fusegame #obj,body.fusegame #zone,body.fusegame #walk{display:none}
@@ -217,7 +218,7 @@
     <div class="row"><span>DIFICULDADE</span><button class="tog" id="o_hard"></button></div>
     <div class="row"><span>QUALIDADE GRÁFICA</span><button class="tog" id="o_gfx"></button></div>
     <div class="row"><span>MODO EXTRA</span><button class="tog" id="o_nolight"></button></div>
-    <p class="hint">PESADELO: bateria acaba 60% mais rápido, pilhas valem menos, ele é mais rápido e ouve mais longe, e não há mapa.</p>
+    <p class="hint">PESADELO: bateria acaba 60% mais rápido, pilhas valem menos, os sustos vêm mais vezes, e não há mapa.</p>
     <div class="back">ESC · VOLTAR</div>
   </div>
   <div class="panel" id="p_ctrls">
@@ -226,7 +227,7 @@
       <span>W A S D</span><span>mover</span><span>MOUSE</span><span>olhar</span>
       <span>SHIFT</span><span>correr · escondido: prender a respiração</span>
       <span>C</span><span>agachar</span><span>F</span><span>ligar / desligar a lanterna</span>
-      <span>BOTÃO DIREITO</span><span>foco concentrado — queima o rosto dele</span>
+      <span>BOTÃO DIREITO</span><span>foco concentrado (mais alcance, gasta mais bateria)</span>
       <span>E</span><span>interagir · ler · esconder · segure para instalar fusível/lâmpada</span>
       <span>T</span><span>parar a fita do walkman</span><span>RODA DO MOUSE</span><span>↓ guardar a lanterna · ↑ pegar de volta</span><span>Q</span><span>jogar garrafa (distrai com barulho)</span><span>CONTROLE</span><span>analógicos · A interagir · B agachar · X lanterna · RT foco · LT garrafa · Y mapa</span><span>TAB</span><span>mapa de evacuação</span><span>V</span><span>balanço da câmera</span><span>ESC</span><span>pausa</span>
     </div>
@@ -260,7 +261,7 @@
     <h3>CRÉDITOS</h3>
     <p>Direção, design, código, arte procedural e som<br><b>eduuhlann</b></p>
     <p>Feito com Three.js e Web Audio.<br>Narração e passos: gerados com ElevenLabs.</p>
-    <p class="hint">Nenhum asset externo: texturas, criatura e sons são gerados em código.</p>
+    <p class="hint">Nenhum asset externo: texturas e efeitos são gerados em código; vozes na ElevenLabs.</p>
     <div class="back">ESC · VOLTAR</div>
   </div>
 </div>
@@ -286,7 +287,7 @@
 </div>
 <div id="dead" class="screen" style="display:none"><h1 class="red" style="font-size:44px">ELE TE ACHOU</h1><h2 id="dead_sub">VOLTANDO AO ÚLTIMO CHECKPOINT</h2><button class="btn" id="retry">TENTAR DE NOVO</button></div>
 <div id="win" class="screen" style="display:none;background:radial-gradient(ellipse at center,#3a2414 0%,#000 80%)"><h1 style="font-size:44px" id="win_title">VOCÊ ESCAPOU</h1><h2 id="win_sub"></h2><div id="win_txt"></div><div id="win_stats"></div>
-<div id="roll"><div class="r">FORMOL<br>INSTITUTO SÃO LÁZARO · 1987<b>DIREÇÃO, DESIGN, CÓDIGO, ARTE E SOM</b>eduuhlann<b>VOZES (ELEVENLABS)</b>Narrador (o eletricista) — Eric<br>Enf. Celeste Amaral Reis — Matilda<br>Dr. Antônio Varela — George<br>Tomás Aurélio Reis — Will (fitas) · Liam (sussurros)<br>Vigia Osmar — Bill<br>Sr. Reis — Daniel<b>EFEITOS E TRILHA</b>ElevenLabs Sound Effects<br>Web Audio procedural<b>MOTOR</b>Three.js (MIT)<b>EM MEMÓRIA DE</b>todos os pacientes do Programa Noite Longa<br><br>Obrigado por jogar.</div></div>
+<div id="roll"><div class="r">FORMOL<br>INSTITUTO SÃO LÁZARO · 2001<b>DIREÇÃO, DESIGN, CÓDIGO, ARTE E SOM</b>eduuhlann<b>VOZES (ELEVENLABS)</b>Felipe — Eric<br>Annah — Jessica<br>Nayara — Sarah<br>Locutor do rádio — Brian<br>Dr. Antônio Varela — George<br>Tomás Aurélio Reis — Will (fitas) · Liam (sussurros)<br>Enf. Celeste Amaral Reis — Matilda<br>Vigia Osmar — Bill<br>Sr. Reis — Daniel<b>CARRO DO PRÓLOGO</b>"Volvo 240 styled sedan car" — Libau Media (Sketchfab)<br>licença CC BY 4.0 · adaptado<b>EFEITOS E TRILHA</b>ElevenLabs Sound Effects<br>Web Audio procedural<b>MOTOR</b>Three.js (MIT)<b>PARA</b>quem acende a luz para alguém que ama<br><br>Obrigado por jogar.</div></div>
 <button class="btn" id="again">JOGAR DE NOVO</button></div>
 
 <script>/*THREE*/</script>

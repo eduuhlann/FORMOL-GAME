@@ -30,24 +30,7 @@ const path = require('path'), S = path.join(__dirname, 'capturas'); require('fs'
   for (let n = 2; n <= 4; n++) { await ev(n => { const F = window.__FORMOL, f = F.FUSES.find(x => x.n === n); f.active = false; f.mesh.visible = false; F.P.carry.push(f); F.installOne(); F.sim(1); }, n); await p.waitForTimeout(3200); log(n + ' fusíveis → objetivo:', await obj()); }
   log('portas abertas:', await open());
   await ev(() => window.__FORMOL.showMap(true)); await p.waitForTimeout(200); await p.screenshot({ path: S + '/mapa_4fus.png' }); await ev(() => window.__FORMOL.showMap(false));
-  // criatura: vê → persegue; foco 2 s → foge para longe
-  const st = await ev(() => { const F = window.__FORMOL; F.AI.grace = 0; F.P.pos.set(20 * 2 + 1, 0, 13 * 2 + 1); F.P.yaw = -Math.PI / 2; F.P.pitch = 0; F.AI.pos.set(27 * 2 + 1, 0, 13 * 2 + 1); F.AI.yaw = -Math.PI / 2; F.AI.state = 'patrol'; F.AI.path = []; F.fl.on = true; F.fl.battery = 100; F.sim(1.2); return [F.AI.state, F.AI.speed.toFixed(2), F.AI.pos.distanceTo(F.P.pos).toFixed(1)]; });
-  log('criatura (vê o jogador):', st.join(' | '), '| msg:', await p.textContent('#msg'));
-  await p.screenshot({ path: S + '/monstro_chase.png' });
-  // mira e segura o foco
-  const r = await ev(() => { const F = window.__FORMOL; const out = []; F.P.pos.set(20 * 2 + 1, 0, 13 * 2 + 1); F.AI.pos.set(27 * 2 + 1, 0, 13 * 2 + 1); F.AI.state = 'chase'; F.AI.path = []; F.AI.lightExp = 0;
-    dispatchEvent(new MouseEvent('mousedown', { button: 2 }));
-    for (let k = 0; k < 10; k++) { const hp = F.AI.headPos(new F.camera.position.constructor()); const dx = hp.x - F.P.pos.x, dz = hp.z - F.P.pos.z; F.P.yaw = Math.atan2(-dx, -dz); F.P.pitch = Math.atan2(hp.y - 1.65, Math.hypot(dx, dz)); F.sim(0.3); out.push(F.AI.state + ':' + F.AI.lightExp.toFixed(1) + ':' + F.AI.pos.distanceTo(F.P.pos).toFixed(1)); if (F.AI.state === 'recoil') break; }
-    dispatchEvent(new MouseEvent('mouseup', { button: 2 })); return out; });
-  log('foco:', r.join('  '));
-  const after = await ev(() => { const F = window.__FORMOL; return [F.AI.state, F.AI.pos.distanceTo(F.P.pos).toFixed(1), F.P.dead]; });
-  log('fuga:', (await ev(() => { const F = window.__FORMOL, o = []; o.push('ini:' + F.AI.state + ':' + F.AI.t.toFixed(2) + ':' + F.AI.recoilDur + ':' + F.AI.ignition + ':' + F.playing); for (let k = 0; k < 12; k++) { F.sim(0.5); o.push(F.AI.state + ':' + F.AI.t.toFixed(1) + ':' + F.AI.pos.distanceTo(F.P.pos).toFixed(0)); } return o; })).join(' '));
-  log('depois: estado', after[0], '| distância', after[1], '| morto?', after[2]);
-  // sem foco ele alcança (é mais rápido que correr)
-  const race = await ev(() => { const F = window.__FORMOL; F.P.dead = false; F.AI.grace = 0; F.P.pos.set(30 * 2, 0, 13 * 2 + 1); F.AI.pos.set(39 * 2, 0, 13 * 2 + 1); F.AI.state = 'chase'; F.AI.recoilDur = 0; F.AI.path = []; F.P.yaw = Math.PI / 2 * -1 + Math.PI; F.fl.on = false; F.AI.lastSeenT = 0;
-    dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' })); dispatchEvent(new KeyboardEvent('keydown', { code: 'ShiftLeft' })); F.P.yaw = Math.PI / 2;
-    let t = 0; for (; t < 12 && !F.P.dead; t += 0.2) F.sim(0.2);
-    dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' })); dispatchEvent(new KeyboardEvent('keyup', { code: 'ShiftLeft' })); return [F.P.dead, t.toFixed(1)]; });
-  log('correndo dele sem foco → pego?', race[0], 'em', race[1], 's');
+  // 2.0: não há criatura; o objetivo mostra o diário da Annah
+  log('sem monstro:', await ev(() => { const F = window.__FORMOL; F.sim(2); return F.AI.state + ' · monstro ligado: ' + F.CFG.monster; }), '| diário no objetivo:', (await obj()).includes('diário da Annah'));
   console.log(errs.slice(0, 8).join('\n') || 'sem erros'); await b.close();
 })();

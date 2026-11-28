@@ -1,0 +1,8 @@
+Modelos 3D de terceiros usados no jogo
+
+Carro.glb — "Volvo 240 styled sedan car downloadable"
+  Autor: Libau Media (https://sketchfab.com/robinmikart)
+  Fonte: https://sketchfab.com/3d-models/volvo-240-styled-sedan-car-downloadable-66697669831b47cea7874fc8c4544e74
+  Licença: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+  Uso: carro do Felipe na cutscene do prólogo. Alterações: orientação e escala ajustadas,
+  vidro com transmissão trocado por transparência, faróis e lanternas emissivos, rodas animadas.

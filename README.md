@@ -1,12 +1,14 @@
-# FORMOL — Instituto São Lázaro, 1987
+# FORMOL — Instituto São Lázaro, 2001
 
-Terror em primeira pessoa no navegador · 4 capítulos · 60–100 minutos
+Terror psicológico em primeira pessoa no navegador · 4 capítulos · 60–100 minutos
 
-Um eletricista fica preso de madrugada num antigo sanatório. Alguma coisa que odeia a luz anda pelos corredores. Para sair, ele precisa religar o prédio e descobrir o que o Dr. Varela fez com o paciente 14.
+Numa noite de chuva, Annah, 17 anos, diz ao pai que vai para a casa da amiga Nayara. Ela nunca chega lá. Ela tem problemas de saúde mental e já foi internada várias vezes. O rádio noticia que alguém invadiu o antigo Instituto São Lázaro, o sanatório que virou necrotério e foi fechado em 1987. Felipe pega o carro e vai atrás da filha.
 
-> **A criatura está de volta, e é muito difícil.** Ela anda pelo mapa. Se te vê, corre atrás de você, mais rápido que você correndo, e a luz normal da lanterna não a assusta. O único jeito de se livrar dela é mirar e **segurar o botão direito (foco) nela por uns 2 segundos**: ela foge para longe. Armários ainda escondem, se ela não te viu entrar. Para desligá-la, mude `CFG.monster` para `false` no topo de `codigo-fonte/game.js` e rode o build.
+Lá dentro, pelos alto-falantes, a voz da Annah. Nas fitas cassete espalhadas pelo prédio, a outra história: a do Dr. Antônio Varela e do Programa Noite Longa, que trancava pacientes no escuro absoluto.
+
+> **Não há monstro.** O terror é psicológico: vozes, passos, o telefone que toca numa linha cortada desde 1984, vultos e a capa de chuva amarela no fim do corredor, que some quando você chega perto. A criatura que existia antes está guardada na branch `criatura-p14`.
 >
-> **O mapa cresce com os objetivos.** No capítulo I você começa só com a recepção, o corredor central e a enfermaria. Cada fusível no Quadro Geral libera uma trava: Administração → Ala de Pacientes → Necrotério e Autópsia → Subsolo e Asilo Antigo, onde está o último fusível. No capítulo II, o Pavilhão Novo abre depois do escritório do Dr. Varela. O **objetivo atual** aparece no canto da tela, e um aviso "NOVO OBJETIVO" surge sempre que ele muda.
+> **O mapa cresce com os objetivos.** No capítulo I você começa só com a recepção, o corredor central e a enfermaria. Cada fusível no Quadro Geral libera uma trava: Administração → Ala de Pacientes → Necrotério e Autópsia → Subsolo e Asilo Antigo. O **objetivo atual** aparece no canto da tela.
 
 ## Como jogar
 
@@ -21,7 +23,7 @@ Um eletricista fica preso de madrugada num antigo sanatório. Alguma coisa que o
 | W A S D / mouse | mover / olhar |
 | Shift | correr (escondido: prender a respiração) |
 | C | agachar |
-| F / botão direito | lanterna / foco (2 s de foco nele = ele foge para longe) |
+| F / botão direito | lanterna / foco |
 | E | interagir, ler, esconder; segurar para instalar lâmpada e girar a manivela |
 | Espaço / E / clique | encaixar o fusível no Quadro Geral (minigame de 3 etapas) |
 | Roda do mouse | ↓ guarda a lanterna · ↑ pega de volta |
@@ -34,20 +36,35 @@ Controle de videogame: analógicos, A interagir, B agachar, X lanterna, RT foco,
 
 ## Capítulos
 
-O mapa cresce a cada capítulo. Em **Menu → Capítulos** você rejoga os que já alcançou.
+O jogo começa com um prólogo só de som, na cozinha do Felipe: a saída da Annah, a caixa postal, a ligação para a Nayara e o rádio. Em **Menu → Capítulos** você rejoga os que já alcançou.
 
-1. **Apagão:** 5 fusíveis no Quadro Geral da recepção, alavanca, 25 s de ignição. Cada fusível é encaixado num minigame: a câmera vai até a base, e você precisa acertar 3 vezes o ponteiro na faixa verde (alinhar, empurrar, travar). Errou, o fusível trinca e some. Há 6 fusíveis reserva no **Asilo Antigo**, descendo a escadaria no fundo do subsolo.
-2. **Noite Longa:** Pavilhão Leste. 3 sessões gravadas do Dr. Varela, o código do escritório e o cartão da diretoria.
-3. **Formol:** capela, fototerapia e crematório. 3 lâmpadas de arco no console; apague a lanterna, atraia-o para a sala e acione a descarga.
-4. **Amanhecer:** galerias subterrâneas. Quarto da Celeste, manivela, portão do Pátio Interno e sobreviver até o sol nascer.
+1. **Apagão:** a porta de ferro trava atrás de você. 5 fusíveis no Quadro Geral da recepção. Cada um é encaixado num minigame de 3 etapas (errou, o fusível trinca). O celular da Annah está na recepção.
+2. **Noite Longa:** Pavilhão Leste. A Annah fala pelos alto-falantes. 3 sessões gravadas do Dr. Varela dão o código do escritório, onde ele ainda está sentado desde 1987.
+3. **Formol:** capela, fototerapia e crematório. 3 lâmpadas de arco no console e a descarga de 10.000 lux: uma visão de 1983 e a sobrecarga que joga o prédio no escuro.
+4. **Amanhecer:** galerias subterrâneas, o quarto da enfermeira Celeste, a manivela e o portão do Pátio Interno, onde a Annah espera o sol nascer.
+
+### Os dois finais
+O que decide o final é o **diário da Annah**: 6 páginas espalhadas pelos capítulos (o objetivo mostra quantas você leu).
+- **Já é dia:** com 5 ou mais páginas lidas, você entendeu a sua filha. Ela volta para casa com você.
+- **Noite eterna:** com menos de 5, ela não reconhece o pai e volta para o escuro.
 
 Também tem:
-- 9 fitas cassete que tocam no walkman (Pausa → Fitas para ouvir de novo);
-- dois finais;
-- 6 fotografias, 12 conquistas e um esconderijo secreto (Menu → Extras);
+- 10 fitas cassete da história paralela do Dr. Varela (Pausa → Fitas para ouvir de novo);
+- 6 fotografias, 13 conquistas e um esconderijo secreto (Menu → Extras);
 - modos **Pesadelo** e **Sem Lanterna**, este liberado ao zerar.
 
-O jogo salva a cada fusível, fita, lâmpada e mudança de capítulo.
+O jogo salva a cada fusível, fita, página, lâmpada e mudança de capítulo.
+
+### Vozes
+Todas as falas são geradas na ElevenLabs. Para regravar:
+
+```
+XI=<sua chave> node codigo-fonte/ferramentas/vozes.js            # tudo
+XI=<sua chave> node codigo-fonte/ferramentas/vozes.js --grupo=fitas
+node codigo-fonte/ferramentas/vozes.js --listar                 # só lista as 97 falas
+```
+
+Os textos saem do próprio `game.js`: o prólogo, a narração do Felipe, as falas da Annah e as fitas. Cada fita recebe um ambiente sonoro gravado por baixo e o tratamento de microfone dos anos 80. A chave só é lida da variável `XI`; nunca vai para arquivo.
 
 ## Organização do projeto
 
@@ -115,6 +132,9 @@ Dentro de `codigo-fonte/testes/`, rode `npm install` uma vez. Depois:
 Os testes usam o Chrome instalado. As capturas ficam em `testes/capturas/`, que não vai para o git.
 
 ## Créditos
+
+- Carro do prólogo: "Volvo 240 styled sedan car", de Libau Media ([Sketchfab](https://sketchfab.com/3d-models/volvo-240-styled-sedan-car-downloadable-66697669831b47cea7874fc8c4544e74)), licença [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Orientação, escala, vidros e luzes adaptados. Arquivo em `modelos/Carro.glb` (detalhes em `modelos/CREDITOS.txt`).
+- GLTFLoader do Three.js r158 (MIT), em `codigo-fonte/vendor/GLTFLoader.js`.
 
 - **Direção, design, código, arte procedural e som:** eduuhlann.
 - **Vozes, efeitos e trilha (ElevenLabs):**

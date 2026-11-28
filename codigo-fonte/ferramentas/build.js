@@ -5,7 +5,7 @@ const src = path.dirname(__dirname), root = path.dirname(src);
 const out = process.argv[2] || path.join(root, 'index.html');
 const PASTAS_AUDIO = ['narracao', 'passos', 'altofalante', 'fitas', 'terror', 'musica'];
 const shell = fs.readFileSync(path.join(src, 'shell.html'), 'utf8');
-const three = fs.readFileSync(path.join(src, 'vendor', 'three.min.js'), 'utf8');
+const three = fs.readFileSync(path.join(src, 'vendor', 'three.min.js'), 'utf8') + '\n' + fs.readFileSync(path.join(src, 'vendor', 'GLTFLoader.js'), 'utf8');
 const game = fs.readFileSync(path.join(src, 'game.js'), 'utf8');
 const ent = [];
 for (const sub of PASTAS_AUDIO) {
@@ -15,11 +15,15 @@ for (const sub of PASTAS_AUDIO) {
 // fotos (imagens/fotos/*.jpg) viram data URIs
 const imgs = [], dirImg = path.join(root, 'imagens', 'fotos');
 if (fs.existsSync(dirImg)) for (const f of fs.readdirSync(dirImg).sort()) if (f.endsWith('.jpg')) imgs.push([f.slice(0, -4), 'data:image/jpeg;base64,' + fs.readFileSync(path.join(dirImg, f)).toString('base64')]);
+// modelos 3D (modelos/*.glb) também viram base64
+const glbs = [], dirMod = path.join(root, 'modelos');
+if (fs.existsSync(dirMod)) for (const f of fs.readdirSync(dirMod).sort()) if (f.endsWith('.glb')) glbs.push([f.slice(0, -4).toLowerCase(), fs.readFileSync(path.join(dirMod, f)).toString('base64')]);
+const glb = '{' + glbs.map(([k, v]) => JSON.stringify(k) + ': ' + JSON.stringify(v)).join(', ') + '}';
 const img = '{' + imgs.map(([k, v]) => JSON.stringify(k) + ': ' + JSON.stringify(v)).join(', ') + '}';
 // mesmo formato do json.dumps do Python, para os dois builds gerarem o mesmo arquivo
 const aud = '{' + ent.map(([k, v]) => JSON.stringify(k) + ': ' + JSON.stringify(v)).join(', ') + '}';
 const res = shell.split('<script>/*THREE*/</script>').join('<script>' + three + '</script>')
-  .split('<script>/*AUDIO*/</script>').join('<script>window.FORMOL_AUDIO=' + aud + ';window.FORMOL_IMG=' + img + ';</script>')
+  .split('<script>/*AUDIO*/</script>').join('<script>window.FORMOL_AUDIO=' + aud + ';window.FORMOL_IMG=' + img + ';window.FORMOL_GLB=' + glb + ';</script>')
   .split('<script>/*GAME*/</script>').join('<script>' + game + '</script>');
 fs.writeFileSync(out, res, 'utf8');
-console.log('ok:', ent.length, 'áudios e', imgs.length, 'fotos embutidos →', path.relative(process.cwd(), out) || out);
+console.log('ok:', ent.length, 'áudios,', imgs.length, 'fotos e', glbs.length, 'modelos embutidos →', path.relative(process.cwd(), out) || out);

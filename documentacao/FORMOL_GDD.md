@@ -50,7 +50,9 @@ A história completa (personagens, linha do tempo, fitas, falas) está em `LORE.
 
 Estados: patrulha → investigar → caçar → perseguir → fuga pela luz → busca.
 
-- **Luz:** a lanterna no corpo ou no rosto por 0,3 s faz ele fugir. A lanterna falha quando ele está a menos de 11 m.
+- **Dificuldade (1.4):** perseguição a 5,6 m/s (o jogador corre a 5,1 m/s, com fôlego limitado). Visão de ~125°. Ele entra na luz e demora 6 s para desistir de uma perseguição.
+- **Foco:** só o foco (botão direito) mirado no corpo ou no rosto o afasta. Enquanto é queimado, ele avança a 25% da velocidade, cobrindo o rosto. Com 2 s acumulados, foge para longe por 9 s e evita o jogador por 60 s. A luz normal não o assusta. A lanterna falha quando ele está a menos de 11 m.
+- **Mapa progressivo:** ele só patrulha as áreas já liberadas e nasce longe do jogador.
 - **Comportamento por capítulo:**
   - **II:** imita a voz da Celeste para atrair o jogador.
   - **III:** faz emboscadas, esperando parado e mudo no escuro perto do jogador.

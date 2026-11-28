@@ -74,6 +74,11 @@
   #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;background:#fff;opacity:.85;border-radius:50%;box-shadow:0 0 3px rgba(0,0,0,.9);pointer-events:none;z-index:5}
   body.keypad #cross,body.keypad #prompt,body.keypad #hud,body.keypad #obj,body.keypad #zone,body.keypad #walk{display:none}
   body.keypad #gl{cursor:pointer}
+  #objnew{position:fixed;left:50%;top:4%;transform:translateX(-50%);text-align:center;pointer-events:none;opacity:0;transition:opacity .7s;text-shadow:0 0 10px #000,0 0 3px #000;max-width:80vw}
+  #objnew small{display:block;font-size:11px;letter-spacing:6px;color:#f0b35a;margin-bottom:7px}
+  #objnew b{font-size:21px;letter-spacing:3px;font-weight:normal;color:#f2ead8}
+  #obj .ol{font-size:10px;letter-spacing:4px;color:#f0b35a;opacity:.85}
+  body.paused #objnew,body:not(.ingame) #objnew,body.cutscene #objnew,body.keypad #objnew,body.fusegame #objnew{display:none}
   body.fusegame #cross,body.fusegame #prompt,body.fusegame #hud,body.fusegame #obj,body.fusegame #zone,body.fusegame #walk{display:none}
   #fz{position:fixed;left:50%;bottom:15%;transform:translateX(-50%);width:min(540px,86vw);display:none;text-align:center;font-family:monospace;color:#e8dcc0;text-shadow:0 0 6px #000;pointer-events:none;z-index:6}
   #fz_t{font-size:15px;letter-spacing:3px;margin-bottom:10px}
@@ -85,7 +90,7 @@
   #fz_h{margin-top:9px;font-size:11px;opacity:.7;letter-spacing:1px}
   #fz.bad #fz_bar{border-color:#ff4030;animation:fzsh .3s}#fz.bad #fz_t{color:#ff6a50}#fz.ok #fz_t{color:#7dffa0}
   @keyframes fzsh{0%,100%{transform:translateX(0)}25%{transform:translateX(-9px)}75%{transform:translateX(9px)}}
-  #map{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82)}
+  #map{position:fixed;inset:0;z-index:8;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82)}
   #map canvas{border:1px solid #445;image-rendering:pixelated}
   .screen{position:fixed;inset:0;overflow-y:auto;padding:20px 0;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#0d1513 0%,#000 75%);text-align:center;z-index:10}
   .screen h1{font-family:Oswald,sans-serif;font-weight:300;font-size:64px;letter-spacing:22px;margin:0 0 6px;color:#d9e3dc;font-weight:normal;text-shadow:0 0 18px rgba(140,220,200,.25)}
@@ -168,6 +173,7 @@
 </div>
 <div id="ach"></div>
 <div id="obj"></div>
+<div id="objnew"></div>
 <div id="map"><canvas id="mapc" width="660" height="500"></canvas></div>
 <div id="tsub"></div>
 <div id="walk"></div>

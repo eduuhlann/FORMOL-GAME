@@ -4,7 +4,9 @@ Terror em primeira pessoa no navegador · 4 capítulos · 60–100 minutos
 
 Um eletricista fica preso de madrugada num antigo sanatório. Alguma coisa que odeia a luz anda pelos corredores. Para sair, ele precisa religar o prédio e descobrir o que o Dr. Varela fez com o paciente 14.
 
-> **Nesta versão a criatura está desligada** (`CFG.monster = false` no topo de `codigo-fonte/game.js`). A história e os capítulos funcionam sem ela; a ideia do monstro vai ser remontada depois. Para religar, troque para `true` e rode o build.
+> **A criatura está de volta, e é muito difícil.** Ela anda pelo mapa. Se te vê, corre atrás de você, mais rápido que você correndo, e a luz normal da lanterna não a assusta. O único jeito de se livrar dela é mirar e **segurar o botão direito (foco) nela por uns 2 segundos**: ela foge para longe. Armários ainda escondem, se ela não te viu entrar. Para desligá-la, mude `CFG.monster` para `false` no topo de `codigo-fonte/game.js` e rode o build.
+>
+> **O mapa cresce com os objetivos.** No capítulo I você começa só com a recepção, o corredor central e a enfermaria. Cada fusível no Quadro Geral libera uma trava: Administração → Ala de Pacientes → Necrotério e Autópsia → Subsolo e Asilo Antigo, onde está o último fusível. No capítulo II, o Pavilhão Novo abre depois do escritório do Dr. Varela. O **objetivo atual** aparece no canto da tela, e um aviso "NOVO OBJETIVO" surge sempre que ele muda.
 
 ## Como jogar
 
@@ -19,7 +21,7 @@ Um eletricista fica preso de madrugada num antigo sanatório. Alguma coisa que o
 | W A S D / mouse | mover / olhar |
 | Shift | correr (escondido: prender a respiração) |
 | C | agachar |
-| F / botão direito | lanterna / foco (queima o rosto dele) |
+| F / botão direito | lanterna / foco (2 s de foco nele = ele foge para longe) |
 | E | interagir, ler, esconder; segurar para instalar lâmpada e girar a manivela |
 | Espaço / E / clique | encaixar o fusível no Quadro Geral (minigame de 3 etapas) |
 | Roda do mouse | ↓ guarda a lanterna · ↑ pega de volta |
@@ -107,6 +109,7 @@ Dentro de `codigo-fonte/testes/`, rode `npm install` uma vez. Depois:
 | `npm run terror` | sustos, alucinações, objetos, morte, modo Pesadelo |
 | `npm run extras` | sinalizador, garrafa, fotos, conquistas, cutscene, final alternativo |
 | `npm run saves` | continuar de um save e saves antigos |
+| `node progressao.js` | travas do mapa progressivo, objetivo atual e a criatura (persegue, foge do foco) |
 | `node fusivel.js` | minigame do fusível (erro e acerto) e alcance das salas do mapa novo |
 
 Os testes usam o Chrome instalado. As capturas ficam em `testes/capturas/`, que não vai para o git.

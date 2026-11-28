@@ -74,6 +74,11 @@
   #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;background:#fff;opacity:.85;border-radius:50%;box-shadow:0 0 3px rgba(0,0,0,.9);pointer-events:none;z-index:5}
   body.keypad #cross,body.keypad #prompt,body.keypad #hud,body.keypad #obj,body.keypad #zone,body.keypad #walk{display:none}
   body.keypad #gl{cursor:pointer}
+  #objnew{position:fixed;left:50%;top:4%;transform:translateX(-50%);text-align:center;pointer-events:none;opacity:0;transition:opacity .7s;text-shadow:0 0 10px #000,0 0 3px #000;max-width:80vw}
+  #objnew small{display:block;font-size:11px;letter-spacing:6px;color:#f0b35a;margin-bottom:7px}
+  #objnew b{font-size:21px;letter-spacing:3px;font-weight:normal;color:#f2ead8}
+  #obj .ol{font-size:10px;letter-spacing:4px;color:#f0b35a;opacity:.85}
+  body.paused #objnew,body:not(.ingame) #objnew,body.cutscene #objnew,body.keypad #objnew,body.fusegame #objnew{display:none}
   body.fusegame #cross,body.fusegame #prompt,body.fusegame #hud,body.fusegame #obj,body.fusegame #zone,body.fusegame #walk{display:none}
   #fz{position:fixed;left:50%;bottom:15%;transform:translateX(-50%);width:min(540px,86vw);display:none;text-align:center;font-family:monospace;color:#e8dcc0;text-shadow:0 0 6px #000;pointer-events:none;z-index:6}
   #fz_t{font-size:15px;letter-spacing:3px;margin-bottom:10px}
@@ -85,7 +90,7 @@
   #fz_h{margin-top:9px;font-size:11px;opacity:.7;letter-spacing:1px}
   #fz.bad #fz_bar{border-color:#ff4030;animation:fzsh .3s}#fz.bad #fz_t{color:#ff6a50}#fz.ok #fz_t{color:#7dffa0}
   @keyframes fzsh{0%,100%{transform:translateX(0)}25%{transform:translateX(-9px)}75%{transform:translateX(9px)}}
-  #map{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82)}
+  #map{position:fixed;inset:0;z-index:8;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82)}
   #map canvas{border:1px solid #445;image-rendering:pixelated}
   .screen{position:fixed;inset:0;overflow-y:auto;padding:20px 0;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#0d1513 0%,#000 75%);text-align:center;z-index:10}
   .screen h1{font-family:Oswald,sans-serif;font-weight:300;font-size:64px;letter-spacing:22px;margin:0 0 6px;color:#d9e3dc;font-weight:normal;text-shadow:0 0 18px rgba(140,220,200,.25)}
@@ -168,6 +173,7 @@
 </div>
 <div id="ach"></div>
 <div id="obj"></div>
+<div id="objnew"></div>
 <div id="map"><canvas id="mapc" width="660" height="500"></canvas></div>
 <div id="tsub"></div>
 <div id="walk"></div>
@@ -320,13 +326,13 @@ const CFG = {
     burnBase: 0.8, burnStep: 0.3, burnMax: 2.0, bodySlow: 0.8
   },
   creature: {
-    patrol: 1.6, investigate: 2.4, hunt: 2.9, chase: 4.3, recoil: 5.2,
-    darkMul: 1.15, lightMul: 0.7, killDist: 1.3, fov: 0.96, // ~110°
-    recoilTime: 6, fleeExposure: 0.3, fleeTime: 5, fleeAway: 20, lostTime: 3, intuition: 1.5, searchTime: 25, investigateTime: 12,
+    patrol: 1.9, investigate: 2.8, hunt: 3.6, chase: 5.6, recoil: 7.5,
+    darkMul: 1.1, lightMul: 0.95, killDist: 1.3, fov: 1.1, // ~125°
+    focusTime: 2, recoilTime: 9, fleeExposure: 0.3, fleeTime: 9, fleeAway: 60, lostTime: 6, intuition: 3, searchTime: 35, investigateTime: 12,
     levelSpeed: [1, 1, 1.08, 1.16, 1.25], levelHear: [1, 1, 1.2, 1.4, 1.6]
   },
   ignitionTime: 25, dawnTime: 75,
-  monster: false   // a criatura está desligada por enquanto (a ideia vai ser remontada depois)
+  monster: true    // 1.4: a criatura voltou — mais rápida que você correndo; só o foco (botão direito) a afasta
 };
 const CS = CFG.cell;
 
@@ -433,6 +439,15 @@ const GEN_ROOMS = [];
   band(5, 128, 51, 55, 56, 'asilo');
   for (const [a, b] of [[1, 18], [23, 58], [63, 98], [103, 128]]) band(a, b, 60, 65, 59, 'asilo', null, 66);
   band(1, 128, 70, 74, 69, 'asilo');
+}
+
+// portas com trava eletromagnética: no cap. I o mapa começa pequeno (recepção, corredor central e enfermaria)
+// e cresce a cada fusível no QG-1; no cap. II o Pavilhão Novo abre com o escritório do Dr. Varela
+for (const [x, z] of [[35, 12], [36, 12], [28, 3], [15, 6], [5, 12], [7, 15], [8, 15], [35, 15], [28, 22], [10, 26], [11, 26], [2, 33], [3, 33], [65, 13], [65, 14]]) grid[idx(x, z)] = 'X';
+const GATE_NEED = { admin: 1, pacientes: 2, necroterio: 3, autopsia: 3, vigia: 3, subsolo: 4, escada: 4, asilo: 4 };
+function stageOpen(rg) {
+  if (rg === 'pavnovo') return PROG.ch >= 3 || (PROG.ch === 2 && PROG.office);
+  return PROG.ch >= 2 || P.installed >= (GATE_NEED[rg] || 0);
 }
 
 function regionAt(x, z) {
@@ -1250,10 +1265,11 @@ const CULL = [];        // objetos das alas novas: somem quando estão longe (de
 const GEN_USED = new Set();
 const ROOM_CELL = r => [Math.floor((r.x0 + r.x1) / 2), Math.floor((r.z0 + r.z1) / 2)];
 // onde ficam os 6 fusíveis reserva (enfermarias do Asilo Antigo) — fixo, para os saves
+const F5_SPOT = ROOM_CELL(GEN_ROOMS.filter(r => r.region === 'asilo')[3]);
 const SPARE_SPOTS = (() => { const rooms = GEN_ROOMS.filter(r => r.region === 'asilo'); return [0.05, 0.22, 0.4, 0.58, 0.76, 0.95].map(t => ROOM_CELL(rooms[Math.floor(t * (rooms.length - 1))])); })();
 {
   const before = level.children.length;
-  SPARE_SPOTS.forEach(([x, z]) => GEN_USED.add(idx(x, z)));
+  [...SPARE_SPOTS, F5_SPOT].forEach(([x, z]) => GEN_USED.add(idx(x, z)));
   let shelves = 0, desks = 0;
   const free = (x, z) => grid[idx(x, z)] === '.' && !GEN_USED.has(idx(x, z));
   const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
@@ -1378,17 +1394,26 @@ function FREE_CELLS_NEW() { if (!FREE_CELLS_NEW.c) { FREE_CELLS_NEW.c = []; for 
 // Fusíveis (1 por setor, ordem sugerida F1→F5)
 const FUSES = [
   addFuse(1, 26, 3, 0.05), addFuse(2, 30, 1, 0.05), addFuse(3, 13, 10, 0.05),
-  addFuse(4, 2, 24, 0.05), addFuse(5, 17, 32, 0.05),
+  addFuse(4, 2, 24, 0.05), addFuse(5, F5_SPOT[0], F5_SPOT[1], 0.05),
   // reservas (1.3): se um fusível trincar no encaixe, é aqui que se acha outro
   ...SPARE_SPOTS.map(([x, z], k) => addFuse(6 + k, x, z, 0.05))
 ];
 // se faltar fusível para completar o quadro (todos trincaram), aparece mais um no Asilo Antigo
-function ensureFuses() {
-  const need = 5 - P.installed, have = P.carry.length + FUSES.filter(f => f.active && !f.broken).length;
-  if (have >= need) return false;
-  const rooms = GEN_ROOMS.filter(r => r.region === 'asilo'), r = pick(rooms), [x, z] = ROOM_CELL(r);
-  FUSES.push(addFuse(FUSES.reduce((m, f) => Math.max(m, f.n), 0) + 1, x, z, 0.05)); return true;
+function reachFuses() { return FUSES.filter(f => f.active && !f.broken && regionOpen(regionAt(...cellOf(f.pos)))); }
+function nextFuse() {
+  const r = reachFuses(); if (!r.length) return null;
+  return r.find(f => f.n === P.installed + 1) || r.sort((a, b) => a.pos.distanceTo(P.pos) - b.pos.distanceTo(P.pos))[0];
 }
+function ensureFuses() {
+  if (P.carry.length || reachFuses().length) return null;
+  for (let k = 0; k < 500; k++) {
+    const i = pick(FREE_CELLS), x = i % W, z = (i / W) | 0, rg = regionAt(x, z);
+    if (blocked[i] || rg === 'rua' || rg === 'recepcao' || !regionOpen(rg) || center(x, z).distanceTo(panel.pos) < 14) continue;
+    const f = addFuse(FUSES.reduce((m, f) => Math.max(m, f.n), 0) + 1, x, z, 0.05); FUSES.push(f); return f;
+  }
+  return null;
+}
+function fuseHint() { const f = nextFuse(); return f ? ` — tem um em: ${REGION_NAME[regionAt(...cellOf(f.pos))]}.` : '.'; }
 // alas novas: pilhas e garrafas
 {
   const rooms = GEN_ROOMS.slice().sort(() => Math.random() - 0.5);
@@ -1404,7 +1429,7 @@ function ensureFuses() {
    (a história completa está em documentacao/LORE.md)
    --------------------------------------------------------------- */
 // capítulo I — prédio principal
-addNote(22, 22, 'BILHETE — VIGIA OSMAR', 'PLANTÃO 03/11/87\n\nSe a luz cair, NÃO desça.\n\nEle arrancou os 5 fusíveis do quadro e espalhou pelos setores. Eu sei onde estão: enfermaria, segurança, isolamento, gaveta 7, gerador.\n\nSe você achar isto, religue o QG-1. Ele não gosta quando o prédio acende.\n\n— Osmar');
+addNote(22, 22, 'BILHETE — VIGIA OSMAR', 'PLANTÃO 03/11/87\n\nSe a luz cair, NÃO desça.\n\nEle arrancou os 5 fusíveis do quadro e espalhou pelos setores. Eu sei onde estão: enfermaria, segurança, isolamento, gaveta 7 e o almoxarifado do asilo velho, lá embaixo.\n\nSe você achar isto, religue o QG-1. Ele não gosta quando o prédio acende.\n\n— Osmar');
 addNote(20, 5, 'PRONTUÁRIO P-14 (FRAGMENTO)', 'TOMÁS AURÉLIO REIS — 19 anos.\nInternado em 04/1982 a pedido do pai.\nQueixa: "medo da luz", crises de pânico ao amanhecer.\nEncaminhado ao Programa Noite Longa (Pavilhão Leste) pelo Dr. Antônio Varela.\n\nEvolução, mês 9: fotofobia extrema. Pupilas não contraem. Pele despigmentada. Orienta-se no escuro absoluto.\nSorri quando apagam a luz do corredor.\n\nO Dr. Varela proibiu lanternas na ala.');
 addNote(10, 20, 'BILHETE RASGADO', 'Gaveta 7 aberta de novo.\nPOR DENTRO.\n\nEtiqueta no pé: P-14.\n\nNão fiquem no escuro. Ele enxerga melhor no escuro.');
 addNote(10, 29, 'DIÁRIO DO VIGIA — ÚLTIMA PÁGINA', 'Mirei a lanterna nele e ele GRITOU. Fugiu correndo.\n\nEle foge de qualquer luz, até da minha lanterna velha. Mas volta. Sempre volta.\n\nA lanterna é a única coisa entre mim e ele, e a bateria não dura.\n\nOuvi a voz da enfermeira Celeste no alto-falante de novo. Ela e o Dr. Varela não saem do Pavilhão Leste desde 84. Como eles comem? E quem leva comida pra ele?');
@@ -1614,6 +1639,33 @@ makeDoor('capela', [[48, 15]], CS, 0.25, 48 * CS + 1, 15 * CS + 1, new THREE.Vec
 makeDoor('alcapao', [[53, 33]], CS, 0.25, 53 * CS + 1, 33 * CS + 1, new THREE.Vector3(53 * CS + 1, 0, 32 * CS + 0.8));
 makeDoor('grade', [[15, 33]], CS, 0.25, 15 * CS + 1, 33 * CS + 1, new THREE.Vector3(15 * CS + 1, 0, 32 * CS + 0.8));
 makeDoor('patio', [[30, 44]], CS, 0.25, 30 * CS + 1, 44 * CS + 1, new THREE.Vector3(30 * CS + 1, 0, 43 * CS + 1.2));
+// travas do mapa progressivo (ver GATE_NEED)
+{
+  const V = (x, z) => new THREE.Vector3(x, 0, z);
+  makeDoor('g_admin', [[35, 12], [36, 12]], 2 * CS, 0.25, 36 * CS, 12 * CS + 1, V(36 * CS, 13 * CS + 0.8));
+  makeDoor('g_admin2', [[28, 3]], 0.25, CS, 28 * CS + 1, 3 * CS + 1, V(27 * CS + 1.2, 3 * CS + 1));
+  makeDoor('g_pac', [[15, 6]], 0.25, CS, 15 * CS + 1, 6 * CS + 1, V(16 * CS + 0.8, 6 * CS + 1));
+  makeDoor('g_pac2', [[5, 12]], CS, 0.25, 5 * CS + 1, 12 * CS + 1, V(5 * CS + 1, 13 * CS + 0.8));
+  makeDoor('g_necro', [[7, 15], [8, 15]], 2 * CS, 0.25, 8 * CS, 15 * CS + 1, V(8 * CS, 14 * CS + 1.2));
+  makeDoor('g_aut', [[35, 15]], CS, 0.25, 35 * CS + 1, 15 * CS + 1, V(35 * CS + 1, 14 * CS + 1.2));
+  makeDoor('g_aut2', [[28, 22]], 0.25, CS, 28 * CS + 1, 22 * CS + 1, V(27 * CS + 1.2, 22 * CS + 1));
+  makeDoor('g_sub', [[10, 26], [11, 26]], 2 * CS, 0.25, 11 * CS, 26 * CS + 1, V(11 * CS, 25 * CS + 1.2));
+  makeDoor('g_asilo', [[2, 33], [3, 33]], 2 * CS, 0.25, 3 * CS, 33 * CS + 1, V(3 * CS, 32 * CS + 0.8));
+  makeDoor('g_pavnovo', [[65, 13], [65, 14]], 0.35, 2 * CS, 65 * CS + 1, 14 * CS, V(64 * CS + 1.3, 14 * CS));
+  // lâmpada vermelha da trava em cada porta (fica verde quando abre)
+  for (const k in DOORS) if (k.startsWith('g_')) { const d = DOORS[k]; d.lamp = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2010 })); d.lamp.position.set(0, 0.95, 0); d.mesh.add(d.lamp); }
+  const tp = tex(256, 128, (g, w, h) => { g.fillStyle = '#6b5a3a'; g.fillRect(0, 0, w, h); for (let i = 0; i < 8; i++) { g.fillStyle = `rgba(30,20,10,${rand(.2, .5)})`; g.fillRect(0, i * 16, w, 2); } g.fillStyle = '#e8dcc0'; g.font = 'bold 22px monospace'; g.textAlign = 'center'; g.fillText('OBRA EMBARGADA', w / 2, 60); g.font = '14px monospace'; g.fillText('PROIBIDA A ENTRADA', w / 2, 88); });
+  DOORS.g_pavnovo.mesh.material = new THREE.MeshStandardMaterial({ map: tp, roughness: 0.9 });
+}
+const GATES = [['g_admin', 1], ['g_admin2', 1], ['g_pac', 2], ['g_pac2', 2], ['g_necro', 3], ['g_aut', 3], ['g_aut2', 3], ['g_sub', 4], ['g_asilo', 4], ['g_pavnovo', 'pav']];
+const GATE_MSG = { 1: 'Um estalo metálico no corredor: a trava da Administração liberou.', 2: 'A trava da Ala de Pacientes liberou (pela enfermaria e pelo corredor central).', 3: 'Necrotério e Autópsia destravaram.', 4: 'A porta da escada do subsolo destravou. Lá embaixo fica o Asilo Antigo.', pav: 'Um tapume cai no fim do corredor leste: o Pavilhão Novo está aberto.' };
+function gateOpenNow(need) { return need === 'pav' ? stageOpen('pavnovo') : (PROG.ch >= 2 || P.installed >= need); }
+function applyGates(instant) {
+  const opened = new Set();
+  for (const [k, need] of GATES) { const d = DOORS[k]; if (!d || d.opening || !gateOpenNow(need)) continue; openDoor(d, instant); opened.add(need); if (!instant) SFX.clank(d.mesh.position); }
+  if (!instant) for (const n of opened) if (GATE_MSG[n]) msg(GATE_MSG[n], 5);
+}
+function chapterGates() { applyGates(true); }
 { // portão do pátio: grade de ferro (dá para ver a Celeste do outro lado)
   const d = DOORS.patio; d.mesh.material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
   for (let i = 0; i < 9; i++) { const b = cyl(0.025, 0.025, CFG.wallH, M.rust, -0.9 + i * 0.225, 0, 0, d.mesh, 6); b.castShadow = true; }
@@ -2650,10 +2702,7 @@ const AI = {
         if (this.pathT <= 0) {
           this.pathT = 0.3; this.goTo(this.lastKnown || P.pos, false);
           // não entra em luz forte (exceto na ignição): para na borda
-          if (!this.ignition) {
-            const cut = this.path.findIndex(i => lightGrid[i] > 0.72);
-            if (cut >= 0) { this.path.length = cut; this.stalking = true; } else this.stalking = false;
-          }
+          this.stalking = false;   // 1.4: ele entra na luz — só o foco o afasta
         }
         if (this.stalking && !this.path.length) {
           speed = 0; this.stalkT += dt;
@@ -2709,6 +2758,15 @@ function randomCellNear(v, r) {
   for (let k = 0; k < 30; k++) { const x = Math.floor((v.x + rand(-r, r)) / CS), z = Math.floor((v.z + rand(-r, r)) / CS); if (inb(x, z) && !blocked[idx(x, z)] && regionAt(x, z) !== 'rua') return center(x, z); }
   return null;
 }
+function aiSpawnFar() {
+  let best = null, bd = -1;
+  for (let k = 0; k < 400; k++) {
+    const i = pick(FREE_CELLS), x = i % W, z = (i / W) | 0, rg = regionAt(x, z);
+    if (blocked[i] || rg === 'rua' || rg === 'recepcao' || !regionOpen(rg)) continue;
+    const c = center(x, z), d = c.distanceTo(P.pos); if (d > bd && d < 70) { bd = d; best = c; }
+  }
+  return best || center(9, 30);
+}
 function choosePatrol() {
   const now = performance.now() / 1000; let best = null, bs = -1e9;
   for (let k = 0; k < 14; k++) {
@@ -2730,7 +2788,7 @@ function spotFront(s) { const c = center(s.x, s.z); const fx = s.x + Math.round(
 function fleeTarget() {
   let best = null, bs = -1e9;
   for (let k = 0; k < 40; k++) {
-    const c = randomCellNear(AI.pos, 15); if (!c) continue; const i = idx(...cellOf(c));
+    const c = randomCellNear(AI.pos, 30); if (!c) continue; const i = idx(...cellOf(c)); if (!regionOpen(regionAt(...cellOf(c)))) continue;
     const dp = Math.hypot(c.x - P.pos.x, c.z - P.pos.z); const s = dp - lightGrid[i] * 10 + (wallsBetween(c.x, c.z, P.pos.x, P.pos.z, 2) ? 6 : 0);
     if (s > bs) { bs = s; best = c; }
   }
@@ -3127,6 +3185,7 @@ function startGame() {
   AI.pos.copy(PROG.ch >= 4 ? center(20, 35) : PROG.ch >= 2 ? center(38, 3) : center(9, 30)); AI.state = 'patrol'; AI.path = []; AI.speed = 0; AI.burnAcc = 0; AI.grace = PROG.ch >= 2 ? 12 : 25; C.root.visible = true;
   AI.level = levelFor(); if (PROG.ch === 4 && PROG.gateOpen) { DAWN.phase = 'run'; DAWN.t = CFG.monster ? 0 : CFG.dawnTime - 20; AI.ignition = true; }
   P.pos.copy(spawnPoint()); P.yaw = PROG.ch >= 2 ? -Math.PI / 2 : 0; P.pitch = 0; fl.on = true;
+  chapterGates(); if (PROG.ch < 4) AI.pos.copy(aiSpawnFar()); AI.hintFocus = false;
   playing = true; stats.t0 = performance.now(); P.region = '';
   if (document.pointerLockElement !== canvas) { lock(); if (!noLock) msg('Clique na tela para controlar a câmera.', 4); }
   chapterBegin(PROG.ch); STATS.seen = 0;
@@ -3181,6 +3240,7 @@ function promptFor(it) {
     case 'street': return '[E] sair para a rua';
     case 'exit': return PROG.ch >= 4 ? 'Porta blindada — travada de vez pela sobrecarga' : 'Porta blindada — TRAVA DE SEGURANÇA ATIVA';
     case 'door':
+      if (it.door.key.startsWith('g_')) return it.door.key === 'g_pavnovo' ? 'Tapume da obra — lacrado com corrente' : 'Porta trancada — trava eletromagnética sem energia';
       if (it.door.key === 'fogo') return 'Porta corta-fogo — trava eletromagnética sem energia';
       if (it.door.key === 'capela') return 'Porta da capela — trancada por dentro';
       if (it.door.key === 'alcapao') return 'Alçapão da escada de serviço — trancado com corrente';
@@ -3204,6 +3264,11 @@ function promptFor(it) {
 function pressInteract() {
   const it = findInteract(); if (!it) return;
   if (it.type === 'unhide') return unhide();
+  if (it.type === 'door' && it.door.key.startsWith('g_')) {
+    tone({ f: 140, type: 'square', peak: 0.06, d: 0.25 }); burst({ f: 900, q: 6, peak: 0.2, d: 0.1 });
+    const need = (GATES.find(g => g[0] === it.door.key) || [])[1];
+    msg(need === 'pav' ? 'Lacrado com corrente. A chave deve estar com o Dr. Varela.' : `Trava eletromagnética. Abre quando o QG-1 tiver ${need} fusíve${need > 1 ? 'is' : 'l'}.`, 3); return;
+  }
   if (it.type === 'fuse') { it.active = false; it.mesh.visible = false; P.carry.push(it); SFX.pickup(); emitNoise(it.pos, CFG.noise.pickup, 2); msg(it.n > 5 ? 'Fusível reserva — leve ao Quadro Geral, na recepção.' : `Fusível ${it.n} — leve ao painel na recepção.`, 3); updateCarried(); silenceAmbience(1); }
   if (it.type === 'battery') { it.active = false; it.mesh.visible = false; const gain = OPT.hard ? 20 : 35; fl.battery = Math.min(100, fl.battery + gain); SFX.pickup(); msg(`+${gain}% de bateria`, 2); }
   if (it.type === 'note') { SFX.click(); showDoc(it.title, it.text, it.img ? 'photo' : undefined, null, it.img); }
@@ -3256,6 +3321,7 @@ function installOne() {
   { const sk = panel.sockets[P.installed - 1].material; sk.color.set(0x0a3a12); sk.emissive.set(0x40ff70); sk.emissiveIntensity = 2.2; panel.fuses[P.installed - 1].visible = true; panel.spark(P.installed - 1); }
   SFX.zap(); emitNoise(panel.pos, CFG.noise.install, 3);
   const sector = SECTOR_ORDER[P.installed - 1];
+  setTimeout(() => applyGates(false), 2600);   // o mapa cresce
   setTimeout(() => { LIGHTS.filter(l => l.sector === sector).forEach(l => { l.on = true; l.flickT = 1.2; }); computeLightGrid(); msg(`Energia restaurada: ${REGION_NAME[sector]}`, 3); }, 700);
   AI.level = P.installed >= 3 ? 3 : 2;
   setTimeout(() => SFX.scream(1.4), 1500);
@@ -3272,6 +3338,8 @@ function startIgnition() {
 }
 function killPlayer(kind) {
   if (P.dead) return; P.dead = true; stats.deaths++;
+  if (FZ.active) { if (FZ.vis) { level.remove(FZ.vis); FZ.vis = null; } FZ.active = false; FZ.phase = ''; $('fz').style.display = 'none'; document.body.classList.remove('fusegame'); }
+  if (KP.active) { KP.active = false; KP.phase = ''; document.body.classList.remove('keypad'); }
   if (P.hidden) { spotVisual(P.hidden, false); P.pos.copy(spotFront(P.hidden)); P.hidden = null; $('hide').style.opacity = 0; }
   SFX.scream(1.6); burst({ f: 200, q: 0.5, peak: 0.9, d: 0.6 }); boom(); if (A.sfx_agarrao) playBuf(A.sfx_agarrao, { gain: 1.5 }); else burst({ f: 3500, q: 0.8, peak: 0.7, a: 0.002, d: 0.4 });
   // posiciona a criatura colada no rosto do jogador
@@ -3292,7 +3360,7 @@ function respawn() {
   if (PROG.ch >= 2 && PROG.ch < 4) spawns.push(center(53, 2), center(56, 30), center(63, 10), center(49, 20));
   if (PROG.ch >= 4) spawns.length = 0, spawns.push(center(20, 35), center(12, 43), center(46, 43), center(36, 40), center(28, 36));
   let far = spawns[0], fd = 0; for (const s of spawns) { const d = s.distanceTo(P.pos); if (d > fd) { fd = d; far = s; } }
-  AI.pos.copy(far); AI.state = 'patrol'; AI.path = []; AI.suspicion = 0; AI.grace = 8; AI.burnAcc = 0; AI.checkSpot = null; AI.seenEnter = null; AI.stalking = false;
+  AI.pos.copy(PROG.ch < 4 ? aiSpawnFar() : far); AI.state = 'patrol'; AI.path = []; AI.suspicion = 0; AI.grace = 8; AI.burnAcc = 0; AI.checkSpot = null; AI.seenEnter = null; AI.stalking = false;
   AI.ignition = false; AI.level = levelFor(); AI.lightExp = 0; C.root.visible = true; C.root.rotation.x = 0;
   if (PROG.ch === 4 && PROG.gateOpen && DAWN.phase !== 'sun') { DAWN.phase = 'run'; DAWN.t = CFG.monster ? 0 : CFG.dawnTime - 20; AI.ignition = true; AI.grace = 6; }
   panel.setLever(PROG.ch >= 2); A.sirenG && A.sirenG.gain.setTargetAtTime(0, A.ctx.currentTime, 0.2); alarm(false);
@@ -3416,6 +3484,7 @@ function spawnPoint() { return PROG.ch >= 4 ? center(53, 35) : PROG.ch >= 2 ? ce
 function levelFor() { return PROG.ch >= 3 ? 4 : PROG.ch === 2 ? 3 : P.installed >= 3 ? 3 : P.installed >= 1 ? 2 : 1; }
 function regionOpen(rg) {
   const need = REGION_CH[rg] || 1; if (PROG.ch < need) return false;
+  if (!stageOpen(rg)) return false;
   if (rg === 'diretoria') return PROG.office; if (rg === 'fototerapia') return PROG.fotoOpen; if (rg === 'patio') return PROG.gateOpen;
   return true;
 }
@@ -3524,11 +3593,18 @@ function openTapeList() {
 
 // ---------- objetivo no HUD ----------
 let objCache = '';
+const OBJN = { key: null, at: 0, hide: 0, txt: '' };
 function updateObjective() {
   const head = `CAPÍTULO ${['', 'I', 'II', 'III', 'IV'][PROG.ch]} · ${CH_NAMES[PROG.ch]}`;
   let t = '';
   if (PROG.ch === 1) {
-    if (P.installed < 5) t = `Fusíveis no painel <b>${P.installed}</b>/5<br><small>${P.carry.length ? 'carregando: ' + P.carry.length : FZ.broken ? 'fusíveis reserva no Asilo Antigo (escadaria no fundo do subsolo)' : 'leve-os ao Quadro Geral, na recepção'}</small>`;
+    if (P.installed < 5) {
+      const STEP = [['Encontre o fusível da Enfermaria', 'o vigia escondeu os fusíveis pelos setores'], ['Encontre o fusível da Segurança', 'Administração · sala de segurança'], ['Encontre o fusível do Isolamento', 'Ala de Pacientes · celas'], ['Encontre o fusível da gaveta 7', 'Necrotério · câmara fria'], ['Encontre o último fusível no Asilo Antigo', 'desça a escadaria no fundo do subsolo · almoxarifado']][P.installed];
+      const f = nextFuse(), q = `painel <b>${P.installed}</b>/5`;
+      if (P.carry.length) t = `Encaixe o fusível no Quadro Geral<br><small>recepção · ${P.carry.length} na mão · ${q}</small>`;
+      else if (f && f.n !== P.installed + 1) t = `Encontre um fusível reserva<br><small>${REGION_NAME[regionAt(...cellOf(f.pos))]} · ${q}</small>`;
+      else t = `${STEP[0]}<br><small>${STEP[1]} · ${q}</small>`;
+    }
     else t = AI.ignition ? 'Sobreviva à ignição' : 'Puxe a alavanca de ignição no painel';
   } else if (PROG.ch === 2) {
     const k = MANDATORY_TAPES.filter(n => PROG.tapes.includes(n)).length;
@@ -3549,8 +3625,16 @@ function updateObjective() {
     else if (!PROG.crank) t = 'Pegue a manivela do portão<br><small>quarto da Celeste</small>';
     else t = 'Abra o portão do Pátio Interno com a manivela<br><small>túnel sul das galerias</small>';
   }
-  const html = `<div class="ch">${head}</div>${t}`;
+  const html = `<div class="ch">${head}</div><div class="ol">OBJETIVO ATUAL</div>${t}`;
   if (html !== objCache) { objCache = html; $('obj').innerHTML = html; }
+  // aviso de NOVO OBJETIVO quando o passo muda
+  const main = t.split('<br>')[0].replace(/<[^>]+>/g, ''), key = PROG.ch + '|' + main.replace(/[\d:]+/g, '#'), now = performance.now();
+  if (key !== OBJN.key) { OBJN.at = now + (OBJN.key === null ? 4800 : 700); OBJN.key = key; OBJN.txt = main; }
+  if (OBJN.at && now >= OBJN.at && MODE === 'game' && playing && !paused) {
+    OBJN.at = 0; $('objnew').innerHTML = `<small>NOVO OBJETIVO</small><b>${OBJN.txt}</b>`; $('objnew').style.opacity = 1; OBJN.hide = now + 4500;
+    tone({ f: 520, f2: 780, type: 'sine', peak: 0.045, d: 0.4 }); setTimeout(() => tone({ f: 780, type: 'sine', peak: 0.035, d: 0.5 }), 180);
+  }
+  if (OBJN.hide && now >= OBJN.hide) { OBJN.hide = 0; $('objnew').style.opacity = 0; }
 }
 
 // ---------- alto-falante: a enfermeira-chefe Celeste (voz gravada na ElevenLabs) ----------
@@ -4075,7 +4159,7 @@ function openExtras() {
 
 // ---------- estatísticas ----------
 const STATS = { chStart: {}, chTime: {}, seen: 0, kicks: 0, kicksCh: 0, darkCh4: true };
-function chapterBegin(n) { STATS.chStart[n] = performance.now(); STATS.kicksCh = 0; if (n === 4) STATS.darkCh4 = true; }
+function chapterBegin(n) { setTimeout(() => applyGates(n >= 2 && n > 2 ? true : false), 50); STATS.chStart[n] = performance.now(); STATS.kicksCh = 0; if (n === 4) STATS.darkCh4 = true; }
 function chapterEnd(n) {
   if (STATS.chStart[n]) STATS.chTime[n] = (performance.now() - STATS.chStart[n]) / 1000;
   achieve(['', 'apagao', 'noite', 'formol'][n] || '');
@@ -4184,6 +4268,7 @@ function kpSubmit() {
   if (KP.busy || !KP.active) return;
   if (KP.digits === '1203') {
     KP.busy = true; kpDraw('LIBERADO'); KP.led.material.color.set(0x30ff60); tone({ f: 2000, f2: 2600, type: 'square', peak: 0.07, d: 0.25 });
+    setTimeout(() => applyGates(false), 9000);
     setTimeout(() => { KP.busy = false; PROG.office = true; openDoor(DOORS.office); saveProgress(); msg('1-2-0-3. A trava estala. Clique na tela para voltar a olhar em volta.', 4); setTimeout(() => radio([5]), 3200); exitKeypad(); }, 1300);
   } else {
     KP.busy = true; kpDraw('INVÁLIDO', '#ff5040'); tone({ f: 180, type: 'square', peak: 0.09, d: 0.4 });
@@ -4268,7 +4353,7 @@ function fzBreak() {
   ensureFuses();
   setTimeout(() => {
     fzExit();
-    msg(P.carry.length ? `O fusível trincou na base. Ainda tem ${P.carry.length} na mão: tente de novo, com calma.` : 'O fusível trincou na base. Procure outro: tem fusíveis reserva no Asilo Antigo, descendo a escadaria no fundo do subsolo.', 7);
+    msg(P.carry.length ? `O fusível trincou na base. Ainda tem ${P.carry.length} na mão: tente de novo, com calma.` : 'O fusível trincou na base. Procure outro' + fuseHint(), 7);
   }, 1400);
 }
 function fzExit() {
@@ -4318,17 +4403,18 @@ function showMap(on) {
   const col = { pavnovo: '#2e2a26', asilo: '#2b3328', escada: '#2a2420', pacientes: '#3b2b2b', enfermaria: '#2a3b33', admin: '#3a3726', corredor: '#3b1d1d', necroterio: '#22303b', recepcao: '#2b3a44', autopsia: '#33363a', subsolo: '#2a2420', rua: '#3a2c1c', leste: '#3b1d1d', privacao: '#241f2a', diretoria: '#3a2f22', gravacao: '#2c2a24', capela: '#3a2a1a', fototerapia: '#26323a', crematorio: '#3a2018', vigia: '#2a2a22', galerias: '#2a2420', ossario: '#33302a', reservatorio: '#1c2a2a', quarto: '#3a2a22', patio: '#2a3428' };
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
     const v = grid[idx(x, z)]; if (v === '#') continue; const rg = regionAt(x, z); if (rg === 'vigia' && !ACH.has('osmar') && P.region !== 'vigia') continue;
-    if (PROG.ch < (REGION_CH[rg] || 1)) { if (PROG.ch + 1 >= (REGION_CH[rg] || 1)) { g.fillStyle = '#141414'; g.fillRect(x * s, z * s, s, s); } continue; }   // área do próximo capítulo: só a silhueta
+    if (PROG.ch < (REGION_CH[rg] || 1)) { if (PROG.ch + 1 >= (REGION_CH[rg] || 1) && rg !== 'pavnovo') { g.fillStyle = '#141414'; g.fillRect(x * s, z * s, s, s); } continue; }
+    if (!stageOpen(rg)) { if (PROG.ch === 1 && GATE_NEED[rg] === P.installed + 1) { g.fillStyle = '#141414'; g.fillRect(x * s, z * s, s, s); } continue; }   // área do próximo capítulo: só a silhueta
     g.fillStyle = v === 'X' ? '#b8901c' : col[rg]; g.fillRect(x * s, z * s, s, s);
   }
   g.fillStyle = '#9ab'; g.font = '10px monospace';
-  [['ALA DE PACIENTES', 2, 6.5], ['ENFERMARIA', 18, 6.5], ['ADMINISTRAÇÃO', 32, 9.6], ['CORREDOR CENTRAL', 16, 14.3], ['NECROTÉRIO', 2, 19], ['RECEPÇÃO', 19, 21], ['AUTÓPSIA / LAB', 30, 23], ['SUBSOLO', 3, 33.3], ['SAÍDA', 21, 33.3]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
+  [['ALA DE PACIENTES', 2, 6.5], ['ENFERMARIA', 18, 6.5], ['ADMINISTRAÇÃO', 32, 9.6], ['CORREDOR CENTRAL', 16, 14.3], ['NECROTÉRIO', 2, 19], ['RECEPÇÃO', 19, 21], ['AUTÓPSIA / LAB', 30, 23], ['SUBSOLO', 3, 33.3], ['SAÍDA', 21, 33.3]].filter(([t, x, z]) => stageOpen(regionAt(Math.floor(x), Math.floor(z) - (t === 'SUBSOLO' ? 1 : 0)))).forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
   if (PROG.ch >= 2) [['CÂMARAS DE PRIVAÇÃO', 44.2, 8.9], ['DIRETORIA', 58.6, 4.5], ['GRAVAÇÃO', 58.6, 10.6], ['PAVILHÃO LESTE', 49, 14.3]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
   else { g.fillStyle = '#556'; g.fillText('PAVILHÃO LESTE — INTERDITADO', 46 * s, 9 * s); }
   if (PROG.ch >= 3) [['CAPELA', 46.5, 19.5], ['FOTOTERAPIA', 57, 18.6], ['CREMATÓRIO', 48, 30]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
-  g.fillStyle = '#9ab'; [['ASILO ANTIGO — 1931', 52, 63.4], ['ESCADARIA', 4.3, 46]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
-  if (PROG.ch >= 2) [['PAVILHÃO NOVO (OBRA)', 86, 14.4], ['PAVILHÃO NOVO', 90, 36.4]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
-  if (PROG.ch === 1) { g.fillStyle = '#f0b35a'; FUSES.forEach(f => { if (f.active && f.n > 5 && FZ.broken) { g.fillRect(f.pos.x / CS * s - 2, f.pos.z / CS * s - 2, 5, 5); } }); g.fillStyle = '#9ab'; }
+  g.fillStyle = '#9ab'; if (stageOpen('asilo')) [['ASILO ANTIGO — 1931', 52, 63.4], ['ESCADARIA', 4.3, 46]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
+  if (PROG.ch >= 2 && stageOpen('pavnovo')) [['PAVILHÃO NOVO (OBRA)', 86, 14.4], ['PAVILHÃO NOVO', 90, 36.4]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
+  if (PROG.ch === 1) { g.fillStyle = '#f0b35a'; FUSES.forEach(f => { if (f.active && f.n > 5 && FZ.broken && regionOpen(regionAt(...cellOf(f.pos)))) { g.fillRect(f.pos.x / CS * s - 2, f.pos.z / CS * s - 2, 5, 5); } }); g.fillStyle = '#9ab'; }
   if (PROG.ch >= 4) [['GALERIAS', 31, 36.8], ['OSSÁRIO', 16.5, 40.2], ['RESERVATÓRIO', 33, 39.4], ['QUARTO DA CELESTE', 55.6, 44.2], ['PÁTIO INTERNO', 26.5, 47.2]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
   if (PROG.ch === 3 && !PROG.burned) { g.fillStyle = '#9fd0ff'; g.fillRect(63.6 * s, 19.6 * s, 8, 8); g.fillText(`CONSOLE ${PROG.lamps.length}/3`, 58.5 * s, 22.3 * s); }
   g.fillStyle = '#f0b35a'; g.fillRect(17.6 * s, 15.6 * s, 8, 8); g.fillText(PROG.ch >= 4 ? 'QG-1 QUEIMADO' : PROG.ch >= 2 ? 'QG-1 ENERGIZADO' : `PAINEL ${P.installed}/5`, 19 * s, 17 * s);
@@ -4533,46 +4619,30 @@ function updateFlashlight(dt, time) {
   dustMat.uniforms.uTime.value = time; dustMat.uniforms.uCam.value.copy(camera.position); dustMat.uniforms.uPx.value = renderer.getPixelRatio() * innerHeight / 700;
   if (A.ctx) { A.focusG.gain.setTargetAtTime(focusing ? 0.025 : 0, A.ctx.currentTime, 0.05); A.focusOsc.frequency.setTargetAtTime(240, A.ctx.currentTime, 0.1); }
 
-  // efeito na criatura
-  AI.slow = 1; let burning = false; let beamOnEyes = 0;
-  if (I > 1 && !P.dead) {
-    const hp = AI.headPos(_v2), cp = camera.position;
-    const v = _v3.copy(hp).sub(cp), d = v.length(); v.normalize();
-    const cf = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-    const angle = Math.acos(clamp(v.dot(cf), -1, 1));
-    if (d < dist && angle < ang * 1.1 && los(cp, hp)) {
-      beamOnEyes = 1 - angle / (ang * 1.1);
-      if (AI.state !== 'recoil') AI.slow = F.bodySlow;
-      if (focusing && d < F.burnRange && angle < F.burnCone) {
-        burning = true; AI.burnAcc += dt;
-        if (Math.random() < dt * 20) puff(hp, 1, true);
-        const thr = clamp(F.burnBase + F.burnStep * AI.burns - 0.3 * P.installed, F.burnBase, F.burnMax);
-        if (AI.state === 'patrol' || AI.state === 'investigate') { AI.lastKnown = P.pos.clone(); AI.suspicion = 100; }
-        if (AI.burnAcc >= thr && AI.state !== 'recoil') {
-          AI.burns++; stats.burns++; AI.burnAcc = 0; AI.flee(CFG.creature.recoilTime, false); SFX.scream(1.5); puff(hp, 12, false); msg('Ele recuou. Vai voltar.', 2);
-        }
-      }
-    }
-  }
-  if (!burning) AI.burnAcc = Math.max(0, AI.burnAcc - dt * 0.5);
-  // ele odeia luz: o feixe no rosto OU no corpo por um instante faz ele sair correndo
-  let beamOnBody = 0;
-  if (I > 1 && !P.dead && AI.state !== 'recoil' && !burning) {
+  // efeito na criatura (1.4): a luz normal não o assusta. Só o FOCO (botão direito) mirado nele por ~2 s:
+  // enquanto o foco o queima ele avança devagar, cobrindo o rosto; completou, ele foge para longe
+  AI.slow = 1; let burning = false; let beamOnEyes = 0, onHim = 0;
+  if (I > 1 && !P.dead && AI.state !== 'recoil' && AI.state !== 'dead' && AI.state !== 'dying' && AI.state !== 'sunwalk') {
     const cp = camera.position, cf = _v1.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    for (const [obj, y] of [[C.spine, 0.45], [C.hips, -0.25]]) {
-      const bp = obj.localToWorld(_v2.set(0, y, 0)), v = _v3.copy(bp).sub(cp), d = v.length(); v.normalize();
+    const pts = [[AI.headPos(new THREE.Vector3()), true], [C.spine.localToWorld(new THREE.Vector3(0, 0.45, 0)), false], [C.hips.localToWorld(new THREE.Vector3(0, -0.25, 0)), false]];
+    for (const [bp, isHead] of pts) {
+      const v = _v3.copy(bp).sub(cp), d = v.length(); v.normalize();
       const angle = Math.acos(clamp(v.dot(cf), -1, 1));
-      if (d < dist && angle < ang * 1.05 && los(cp, bp)) beamOnBody = Math.max(beamOnBody, 1 - angle / (ang * 1.05));
+      if (d < dist && angle < ang * 1.15 && los(cp, bp)) { const k = 1 - angle / (ang * 1.15); onHim = Math.max(onHim, k); if (isHead) beamOnEyes = k; }
     }
   }
-  if ((beamOnEyes > 0 || beamOnBody > 0) && AI.state !== 'recoil' && !burning && !P.dead) {
-    AI.lightExp += dt * (focusing ? 2.5 : 1) * (beamOnEyes > 0 ? 1.4 : 1);
-    if (AI.lightExp >= CFG.creature.fleeExposure) {
-      const hp = AI.headPos(_v2);
-      AI.flee(CFG.creature.fleeTime, true); SFX.scream(0.7); puff(hp, 5, false); addTrauma(0.15);
-      if (time - AI.fleeMsgT > 20) { msg('Ele foge da luz.', 1.6); AI.fleeMsgT = time; }
+  if (onHim > 0 && focusing) {
+    burning = true; AI.slow = 0.25; AI.lightExp += dt;
+    if (AI.state === 'patrol' || AI.state === 'investigate') { AI.lastKnown = P.pos.clone(); AI.suspicion = 100; }
+    if (Math.random() < dt * 20) puff(AI.headPos(_v2), 1, true);
+    if (AI.lightExp >= CFG.creature.focusTime) {
+      AI.burns++; stats.burns++;
+      const hp = AI.headPos(_v2); AI.flee(CFG.creature.fleeTime, true); SFX.scream(1.5); puff(hp, 12, false); addTrauma(0.2);
+      if (time - AI.fleeMsgT > 20) { msg('Ele fugiu do foco. Vai voltar.', 2.2); AI.fleeMsgT = time; }
     }
-  } else AI.lightExp = Math.max(0, AI.lightExp - dt * 0.6);
+  } else AI.lightExp = Math.max(0, AI.lightExp - dt * 1.2);
+  AI.burnAcc = AI.lightExp;
+  if (AI.state === 'chase' && !AI.hintFocus && !P.dead) { AI.hintFocus = true; msg('ELE TE VIU. Mire nele e SEGURE O BOTÃO DIREITO (foco) por 2 segundos.', 6); }
   // olhos: pupilas contraem com luz, brilho reflexivo
   C.eyes.forEach(e => e.userData.pupil.scale.setScalar(lerp(e.userData.pupil.scale.x, beamOnEyes > 0 ? 0.25 : 1.1, dt * 6)));
   C.eyeGlow.material.opacity = beamOnEyes * 0.9 + (lightAt(AI.pos) < 0.2 ? 0.08 : 0);
@@ -4755,7 +4825,7 @@ function step(dt, time) {
   P.noiseLevel = Math.max(0, P.noiseLevel - dt);
 }
 requestAnimationFrame(frame);
-window.__FORMOL = { A, get paused() { return paused; }, get playing() { return playing; }, pauseGame: () => pauseGame(), quickStart: () => { audioInit(); decodeAssets(); $('splash').style.display = 'none'; $('menu').style.display = 'none'; startGame(); }, get MODE() { return MODE; }, CINE, TORCH, hand, CAM, cycleShake, AI, P, fl, CFG, scene, camera, renderer, LIGHTS, lightGrid, interact, sim: (sec) => { let t = performance.now() / 1000; for (let k = 0; k < sec * 30; k++) { if (P.dead || P.won) break; step(1 / 30, t += 1 / 30); } }, setPaused: v => { paused = v; }, startPlaying: () => { playing = true; stats.t0 = performance.now(); }, killPlayer, respawn, installOne, startIgnition, grid, FZ, startFuseGame, fzHit, GEN_ROOMS, CULL, computeLightGrid, PROG, UI, closeModal, DOORS, TAPES, LAMPS, CARD, CONSOLE, FOTO, FUSES, pressInteract, findInteract, regionAt, installLamp, showMap, get blocked() { return blocked; }, W, H, DAWN, CRANK, STREET, playTape, stopTape, TP, sunrise, startDawnRun, playChapter, refreshChapters, openTapeList, CELESTE, SUN, MANDATORY_TAPES, applyLights, THROWN, throwItem, cutscene, CUTS, ACH, EXTRAS, STATS, MUS, setMusic, PHOTOS, DRAWER, PHONE, DEBRIS, PHANTOM, SCARE, answerPhone, stats, OPT, get FEAR() { return FEAR; }, set FEAR(v) { FEAR = v; } };
+window.__FORMOL = { A, get paused() { return paused; }, get playing() { return playing; }, pauseGame: () => pauseGame(), quickStart: () => { audioInit(); decodeAssets(); $('splash').style.display = 'none'; $('menu').style.display = 'none'; startGame(); }, get MODE() { return MODE; }, CINE, TORCH, hand, CAM, cycleShake, AI, P, fl, CFG, scene, camera, renderer, LIGHTS, lightGrid, interact, sim: (sec) => { let t = performance.now() / 1000; for (let k = 0; k < sec * 30; k++) { if (P.dead || P.won) break; step(1 / 30, t += 1 / 30); } }, setPaused: v => { paused = v; }, startPlaying: () => { playing = true; stats.t0 = performance.now(); }, killPlayer, respawn, installOne, startIgnition, grid, DOORS_G: () => GATES.map(([k]) => [k, DOORS[k].opening]), stageOpen, applyGates, aiSpawnFar, OBJN, FZ, startFuseGame, fzHit, GEN_ROOMS, CULL, computeLightGrid, PROG, UI, closeModal, DOORS, TAPES, LAMPS, CARD, CONSOLE, FOTO, FUSES, pressInteract, findInteract, regionAt, installLamp, showMap, get blocked() { return blocked; }, W, H, DAWN, CRANK, STREET, playTape, stopTape, TP, sunrise, startDawnRun, playChapter, refreshChapters, openTapeList, CELESTE, SUN, MANDATORY_TAPES, applyLights, THROWN, throwItem, cutscene, CUTS, ACH, EXTRAS, STATS, MUS, setMusic, PHOTOS, DRAWER, PHONE, DEBRIS, PHANTOM, SCARE, answerPhone, stats, OPT, get FEAR() { return FEAR; }, set FEAR(v) { FEAR = v; } };
 })();
 </script>
 </body>

@@ -7,7 +7,7 @@ const path = require('path');
   // capítulo IV liberado = todas as portas abertas
   await p.evaluate(() => localStorage.setItem('formol_save', JSON.stringify({ v: 2, ch: 4, ids: [1, 2, 3, 4, 5], tapes: [3, 4, 5], office: true, card: true, fotoOpen: true, lamps: [1, 2, 3], burned: true, gateOpen: true, crank: true, met: true })));
   await p.reload(); await p.waitForTimeout(1200); await p.click('#splash'); await p.waitForTimeout(500); await p.click('#contItem'); await p.waitForTimeout(2500);
-  await p.evaluate(() => { const F = window.__FORMOL; F.UI.t0 = 0; F.closeModal(); F.setPaused(false); });
+  await p.evaluate(() => { const F = window.__FORMOL; F.UI.t0 = 0; F.closeModal(); F.setPaused(false); F.AI.grace = 1e9; F.AI.pos.set(-500, 0, -500); F.AI.state = 'dead'; });
   const r = await p.evaluate(() => {
     const F = window.__FORMOL, W = F.W, H = F.H, stuck = [], partial = [];
     const keysDown = k => { const e = new KeyboardEvent('keydown', { code: k }); dispatchEvent(e); }, keysUp = k => dispatchEvent(new KeyboardEvent('keyup', { code: k }));

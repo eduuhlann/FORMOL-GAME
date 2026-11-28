@@ -29,7 +29,7 @@ const S = require('path').join(__dirname, 'capturas'); require('fs').mkdirSync(S
   // capítulo II
   for (const n of [3, 4, 5]) { log('fita', n, await take('TAPES', n)); await ev(() => window.__FORMOL.stopTape(true)); }
   log('capela trancada no cap II:', await goTo(48 * 2 + 1, 14 * 2 + 1.2, 0));
-  log('teclado:', await goTo(56 * 2 + 1.2, 6 * 2 + 1, -Math.PI / 2)); await press(); await p.waitForTimeout(1300); await ev(() => window.__FORMOL.sim(2.5));
+  log('teclado:', await goTo(56 * 2 + 1.2, 6 * 2 + 1, -Math.PI / 2)); await press(); await p.waitForTimeout(1200); for (const d of '1203') { await p.keyboard.press('Digit' + d); await p.waitForTimeout(150); } await p.waitForTimeout(2600); await ev(() => window.__FORMOL.sim(2.5));
   log('cartão:', await take('interact.filter(i=>i.type==="card")&&window.__FORMOL.interact', 1).catch(() => 'x'));
   const cpos = await ev(() => [window.__FORMOL.CARD.pos.x, window.__FORMOL.CARD.pos.z]);
   await goTo(cpos[0], cpos[1] + 0.5, 0); await press(); await p.waitForTimeout(300); await close(); await p.waitForTimeout(9000);

@@ -20,7 +20,8 @@ Um eletricista fica preso de madrugada num antigo sanatório. Alguma coisa que o
 | Shift | correr (escondido: prender a respiração) |
 | C | agachar |
 | F / botão direito | lanterna / foco (queima o rosto dele) |
-| E | interagir, ler, esconder; segurar para instalar fusível ou lâmpada e girar a manivela |
+| E | interagir, ler, esconder; segurar para instalar lâmpada e girar a manivela |
+| Espaço / E / clique | encaixar o fusível no Quadro Geral (minigame de 3 etapas) |
 | Roda do mouse | ↓ guarda a lanterna · ↑ pega de volta |
 | Q | jogar garrafa (distrai) |
 | T | parar a fita do walkman |
@@ -33,7 +34,7 @@ Controle de videogame: analógicos, A interagir, B agachar, X lanterna, RT foco,
 
 O mapa cresce a cada capítulo. Em **Menu → Capítulos** você rejoga os que já alcançou.
 
-1. **Apagão:** 5 fusíveis no Quadro Geral da recepção, alavanca, 25 s de ignição.
+1. **Apagão:** 5 fusíveis no Quadro Geral da recepção, alavanca, 25 s de ignição. Cada fusível é encaixado num minigame: a câmera vai até a base, e você precisa acertar 3 vezes o ponteiro na faixa verde (alinhar, empurrar, travar). Errou, o fusível trinca e some. Há 6 fusíveis reserva no **Asilo Antigo**, descendo a escadaria no fundo do subsolo.
 2. **Noite Longa:** Pavilhão Leste. 3 sessões gravadas do Dr. Varela, o código do escritório e o cartão da diretoria.
 3. **Formol:** capela, fototerapia e crematório. 3 lâmpadas de arco no console; apague a lanterna, atraia-o para a sala e acione a descarga.
 4. **Amanhecer:** galerias subterrâneas. Quarto da Celeste, manivela, portão do Pátio Interno e sobreviver até o sol nascer.
@@ -106,6 +107,7 @@ Dentro de `codigo-fonte/testes/`, rode `npm install` uma vez. Depois:
 | `npm run terror` | sustos, alucinações, objetos, morte, modo Pesadelo |
 | `npm run extras` | sinalizador, garrafa, fotos, conquistas, cutscene, final alternativo |
 | `npm run saves` | continuar de um save e saves antigos |
+| `node fusivel.js` | minigame do fusível (erro e acerto) e alcance das salas do mapa novo |
 
 Os testes usam o Chrome instalado. As capturas ficam em `testes/capturas/`, que não vai para o git.
 

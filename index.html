@@ -71,7 +71,20 @@
   #prog>i{display:block;height:100%;width:0;background:#f0b35a}
   #msg{position:fixed;left:50%;top:18%;transform:translateX(-50%);font-size:17px;letter-spacing:2px;text-align:center;text-shadow:0 0 8px #000;opacity:0;transition:opacity .6s;max-width:80vw}
   #zone{position:fixed;left:22px;top:18px;font-size:12px;letter-spacing:4px;opacity:0;transition:opacity 1s;text-transform:uppercase}
-  #cross{position:fixed;left:50%;top:50%;width:3px;height:3px;margin:-1px;background:rgba(255,255,255,.35);border-radius:50%}
+  #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;background:#fff;opacity:.85;border-radius:50%;box-shadow:0 0 3px rgba(0,0,0,.9);pointer-events:none;z-index:5}
+  body.keypad #cross,body.keypad #prompt,body.keypad #hud,body.keypad #obj,body.keypad #zone,body.keypad #walk{display:none}
+  body.keypad #gl{cursor:pointer}
+  body.fusegame #cross,body.fusegame #prompt,body.fusegame #hud,body.fusegame #obj,body.fusegame #zone,body.fusegame #walk{display:none}
+  #fz{position:fixed;left:50%;bottom:15%;transform:translateX(-50%);width:min(540px,86vw);display:none;text-align:center;font-family:monospace;color:#e8dcc0;text-shadow:0 0 6px #000;pointer-events:none;z-index:6}
+  #fz_t{font-size:15px;letter-spacing:3px;margin-bottom:10px}
+  #fz_bar{position:relative;height:18px;background:rgba(8,8,8,.8);border:1px solid rgba(232,220,192,.5);box-shadow:0 0 14px rgba(0,0,0,.9)}
+  #fz_zone{position:absolute;top:0;bottom:0;background:rgba(80,255,120,.3);border-left:2px solid #6dff8a;border-right:2px solid #6dff8a}
+  #fz_mk{position:absolute;top:-7px;bottom:-7px;width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 8px #ffd27a}
+  #fz_pips{margin-top:12px}#fz_pips i{display:inline-block;width:10px;height:10px;margin:0 6px;border:1px solid #e8dcc0;border-radius:50%}
+  #fz_pips i.ok{background:#6dff8a;border-color:#6dff8a}#fz_pips i.cur{background:rgba(232,220,192,.55)}
+  #fz_h{margin-top:9px;font-size:11px;opacity:.7;letter-spacing:1px}
+  #fz.bad #fz_bar{border-color:#ff4030;animation:fzsh .3s}#fz.bad #fz_t{color:#ff6a50}#fz.ok #fz_t{color:#7dffa0}
+  @keyframes fzsh{0%,100%{transform:translateX(0)}25%{transform:translateX(-9px)}75%{transform:translateX(9px)}}
   #map{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82)}
   #map canvas{border:1px solid #445;image-rendering:pixelated}
   .screen{position:fixed;inset:0;overflow-y:auto;padding:20px 0;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#0d1513 0%,#000 75%);text-align:center;z-index:10}
@@ -147,6 +160,7 @@
 <div id="msg"></div>
 <div id="prompt"></div>
 <div id="prog"><i></i></div>
+<div id="fz"><div id="fz_t"></div><div id="fz_bar"><div id="fz_zone"></div><div id="fz_mk"></div></div><div id="fz_pips"><i></i><i></i><i></i></div><div id="fz_h">ESPAÇO · E · CLIQUE quando o ponteiro estiver na faixa verde — ESC solta o fusível</div></div>
 <div id="hud">
   <div>BATERIA <span id="batt_t">100%</span></div><div class="bar" id="batt"><i></i></div>
   <div>FÔLEGO</div><div class="bar" id="stam"><i></i></div>
@@ -320,8 +334,10 @@ const CS = CFG.cell;
    MAPA — grade 66 x 50 (células de 2 m), gerada por retângulos. Cresce a cada capítulo:
    I: prédio principal (x 0–43) · II: Pavilhão Leste, ala norte · III: capela, fototerapia, crematório
    IV: galerias subterrâneas e Pátio Interno (z 33–49)
+   1.3: o mapa triplicou — Asilo Antigo de 1931 (z 50–75, pela escadaria do subsolo, desde o cap. I)
+        e Pavilhão Novo, obra inacabada (x 66–129, continuação do corredor leste, cap. II)
    --------------------------------------------------------------- */
-const W = 66, H = 50;
+const W = 130, H = 76;
 const grid = new Array(W * H).fill('#');
 const idx = (x, z) => z * W + x;
 const inb = (x, z) => x >= 0 && z >= 0 && x < W && z < H;
@@ -387,7 +403,42 @@ carve(32, 38, 42, 41); carve(29, 40, 31, 40); carve(43, 39, 45, 39);   // reserv
 carve(56, 38, 62, 42); carve(60, 36, 60, 37);                    // quarto da enfermeira Celeste
 grid[idx(30, 44)] = 'X'; carve(22, 45, 38, 48);                  // portão gradeado e Pátio Interno (céu aberto)
 
+
+// ===== EXPANSÃO 1.3 — salas geradas com semente fixa (o mapa é sempre o mesmo e os saves continuam valendo) =====
+const GEN_ROOMS = [];
+{
+  let sd = 1987; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647, RI = (a, b) => a + Math.floor(R() * (b - a + 1));
+  // fileira de salas entre x0..x1 (profundidade z0..z1) com porta na linha doorZ; back = [z0, z1, portaZ] de uma sala dos fundos
+  const band = (x0, x1, z0, z1, doorZ, region, back, door2Z) => {
+    let x = x0;
+    while (x1 - x + 1 >= 3) {
+      let w = RI(4, 7); if (x + w - 1 > x1) w = x1 - x + 1; if (x1 - (x + w - 1) < 4 && x1 - (x + w - 1) > 1) w = x1 - x + 1;
+      const xa = x, xb = x + w - 1; carve(xa, z0, xb, z1);
+      const dx = RI(xa + 1, xb - 1); carve(dx, doorZ, dx, doorZ);
+      const r = { x0: xa, z0, x1: xb, z1, door: [dx, doorZ], region };
+      if (door2Z !== undefined && R() < 0.45) { const d2 = RI(xa + 1, xb - 1); carve(d2, door2Z, d2, door2Z); r.door2 = [d2, door2Z]; }
+      GEN_ROOMS.push(r);
+      if (back && R() < 0.55) { const bd = RI(xa + 1, xb - 1); carve(xa, back[0], xb, back[1]); carve(bd, back[2], bd, back[2]); GEN_ROOMS.push({ x0: xa, z0: back[0], x1: xb, z1: back[1], door: [bd, back[2]], region, back: true }); }
+      x = xb + 2;
+    }
+  };
+  // --- Pavilhão Novo (a leste): o corredor leste continua; segundo corredor ao sul; dois poços de ligação ---
+  carve(65, 13, 128, 14); carve(66, 35, 128, 36); carve(80, 15, 81, 34); carve(110, 15, 111, 34);
+  band(66, 128, 6, 11, 12, 'pavnovo', [1, 4, 5]);
+  for (const [a, b] of [[66, 78], [83, 108], [113, 128]]) { band(a, b, 16, 24, 15, 'pavnovo'); band(a, b, 26, 33, 34, 'pavnovo'); }
+  band(66, 128, 38, 44, 37, 'pavnovo', [46, 48, 45]);
+  // --- Asilo Antigo (ao sul): escadaria no fundo do subsolo, dois corredores e três ligações ---
+  carve(2, 33, 3, 56); carve(1, 57, 128, 58); carve(1, 67, 128, 68);
+  for (const cx of [20, 60, 100]) carve(cx, 59, cx + 1, 66);
+  band(5, 128, 51, 55, 56, 'asilo');
+  for (const [a, b] of [[1, 18], [23, 58], [63, 98], [103, 128]]) band(a, b, 60, 65, 59, 'asilo', null, 66);
+  band(1, 128, 70, 74, 69, 'asilo');
+}
+
 function regionAt(x, z) {
+  if (z >= 50) return 'asilo';
+  if (x >= 66) return 'pavnovo';
+  if (x <= 3 && z >= 33) return 'escada';
   if (z >= 33) {
     if (z >= 44 && x >= 22 && x <= 38) return 'patio';
     if (x >= 56 && z >= 38 && z <= 42) return 'quarto';
@@ -414,10 +465,11 @@ const REGION_NAME = {
   autopsia: 'Autópsia e Laboratório', subsolo: 'Subsolo', rua: 'Saída',
   leste: 'Pavilhão Leste', privacao: 'Câmaras de Privação', diretoria: 'Diretoria — Dr. Varela', gravacao: 'Sala de Gravação',
   capela: 'Capela', fototerapia: 'Sala de Fototerapia', crematorio: 'Crematório',
-  galerias: 'Galerias Subterrâneas', ossario: 'Ossário', reservatorio: 'Reservatório', quarto: 'Quarto da Enf. Celeste', patio: 'Pátio Interno', vigia: 'Esconderijo do Vigia'
+  galerias: 'Galerias Subterrâneas', ossario: 'Ossário', reservatorio: 'Reservatório', quarto: 'Quarto da Enf. Celeste', patio: 'Pátio Interno', vigia: 'Esconderijo do Vigia',
+  pavnovo: 'Pavilhão Novo — obra inacabada', asilo: 'Asilo Antigo — 1931', escada: 'Escadaria do Asilo'
 };
 // capítulo em que cada área passa a fazer parte do jogo (o mapa cresce a cada capítulo)
-const REGION_CH = { leste: 2, privacao: 2, diretoria: 2, gravacao: 2, capela: 3, fototerapia: 3, crematorio: 3, galerias: 4, ossario: 4, reservatorio: 4, quarto: 4, patio: 4 };
+const REGION_CH = { pavnovo: 2, leste: 2, privacao: 2, diretoria: 2, gravacao: 2, capela: 3, fototerapia: 3, crematorio: 3, galerias: 4, ossario: 4, reservatorio: 4, quarto: 4, patio: 4 };
 const EAST = new Set(Object.keys(REGION_CH));
 const UNDER = new Set(['galerias', 'ossario', 'reservatorio', 'quarto', 'patio']);
 
@@ -630,7 +682,7 @@ function buildWalls() {
     let adj = null;
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, nz = z + dz; if (inb(nx, nz) && grid[idx(nx, nz)] !== '#') { adj = regionAt(nx, nz); break; } }
     if (!adj) continue;
-    const kind = DRAWER_CELLS.has(idx(x, z)) ? 'drawers' : (adj === 'subsolo' || adj === 'rua' || adj === 'crematorio' || UNDER.has(adj)) ? 'concrete' : 'wall';
+    const kind = DRAWER_CELLS.has(idx(x, z)) ? 'drawers' : (adj === 'subsolo' || adj === 'escada' || adj === 'rua' || adj === 'crematorio' || UNDER.has(adj)) ? 'concrete' : 'wall';
     lists[kind].push([x, z]);
   }
   const geo = new THREE.BoxGeometry(CS, CFG.wallH, CS);
@@ -662,6 +714,10 @@ buildWalls();
   c5.rotation.x = Math.PI / 2; c5.position.set(37 * CS, CFG.wallH, 29.5 * CS); level.add(c5);
   const c4 = new THREE.Mesh(new THREE.PlaneGeometry(W * CS, 12 * CS), M.concrete);
   c4.rotation.x = Math.PI / 2; c4.position.set(W * CS / 2, CFG.wallH, 39 * CS); level.add(c4);
+  // alas novas (1.3): Pavilhão Novo, escadaria e Asilo Antigo
+  const ceil = (x0, z0, x1, z1, m) => { const p = new THREE.Mesh(new THREE.PlaneGeometry((x1 - x0) * CS, (z1 - z0) * CS), m); p.rotation.x = Math.PI / 2; p.position.set((x0 + x1) / 2 * CS, CFG.wallH, (z0 + z1) / 2 * CS); level.add(p); };
+  ceil(63, 27, W, 33, M.ceil); ceil(63, 45, W, 50, M.ceil); ceil(0, 45, 12, 50, M.concrete); ceil(0, 50, W, H, M.ceil);
+  const es = new THREE.Mesh(new THREE.PlaneGeometry(2 * CS, 24 * CS), M.wet); es.rotation.x = -Math.PI / 2; es.position.set(3 * CS, 0.01, 45 * CS); es.receiveShadow = true; level.add(es);
   const r4 = new THREE.Mesh(new THREE.PlaneGeometry(54 * CS, 11 * CS), M.wet);
   r4.rotation.x = -Math.PI / 2; r4.position.set(36 * CS, 0.01, 39.5 * CS); r4.receiveShadow = true; level.add(r4);
   // água parada do reservatório
@@ -699,7 +755,7 @@ function addLocker(x, z) {
   box(0.95, 2.05, 0.6, M.lockerSide, 0, 1.025, 0, g);
   const door = box(0.9, 1.95, 0.02, M.locker, 0, 1.02, 0.31, g);
   level.add(g);
-  props.push({ i: idx(x, z), block: true });
+  props.push({ i: idx(x, z), block: true, g });
   const face = new THREE.Vector3(-dx, 0, -dz);
   const spot = { type: 'locker', x, z, pos: new THREE.Vector3(g.position.x, 0, g.position.z), face, door, group: g, inside: g.position.clone() };
   hideSpots.push(spot); interact.push({ type: 'hide', spot, pos: center(x, z), active: true });
@@ -716,7 +772,7 @@ function addBed(x, z, opts = {}) {
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.72), M.sheet); sh.rotation.y = Math.PI / 2; sh.position.set(0.5, 0.48, 0); g.add(sh);
   const sh2 = sh.clone(); sh2.position.x = -0.5; g.add(sh2);
   const top = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 2.0), M.sheet); top.rotation.x = -Math.PI / 2; top.position.y = 0.86; if (!opts.body) g.add(top);
-  level.add(g); props.push({ i: idx(x, z), block: true });
+  level.add(g); props.push({ i: idx(x, z), block: true, g });
   const face = new THREE.Vector3(dz !== 0 ? -dz : 0, 0, dz === 0 ? 0 : 0);
   // sai pelo lado aberto (oposto à parede)
   face.set(-dx, 0, -dz); if (face.lengthSq() === 0) face.set(0, 0, 1);
@@ -728,24 +784,19 @@ function addTable(x, z, body) {
   cyl(0.12, 0.2, 0.85, M.steel, 0, 0.42, 0, g);
   box(0.85, 0.08, 2.0, M.steel, 0, 0.9, 0, g);
   if (body) { const b = corpseModel(g, 'sheet'); b.position.y = 0.945; b.rotation.y = Math.random() < 0.5 ? 0 : Math.PI; }
-  level.add(g); props.push({ i: idx(x, z), block: true });
+  level.add(g); props.push({ i: idx(x, z), block: true, g });
 }
 function addShelf(x, z) {
   const c = center(x, z), g = new THREE.Group(); g.position.copy(c);
-  box(1.8, 2.3, 0.5, M.rust, 0, 1.15, 0, g);
-  for (let r = 0; r < 4; r++) for (let i = 0; i < 9; i++) box(0.12, rand(.3, .42), 0.38, new THREE.MeshStandardMaterial({ color: pick([0x8a7a55, 0x6c5d40, 0x9b8b6a, 0x4f5a62]), roughness: 1 }), -0.8 + i * 0.2, 0.32 + r * 0.55, 0.06, g);
-  g.rotation.y = rand(-.05, .05);
-  level.add(g); props.push({ i: idx(x, z), block: true });
+  const [dx, dz] = wallDir(x, z); g.rotation.y = Math.atan2(-dx, -dz); g.position.x += dx * 0.7; g.position.z += dz * 0.7;   // encostada na parede
+  shelfModel(g);
+  level.add(g); props.push({ i: idx(x, z), block: true, g });
 }
 function addDesk(x, z) {
   const c = center(x, z), g = new THREE.Group(); g.position.copy(c);
-  box(1.5, 0.06, 0.8, M.wood, 0, 0.76, 0, g);
-  box(0.5, 0.74, 0.75, M.wood, -0.48, 0.37, 0, g);
-  box(0.06, 0.74, 0.75, M.wood, 0.72, 0.37, 0, g);
-  const crt = box(0.42, 0.36, 0.4, M.dark, 0.2, 0.98, 0, g);
-  box(0.32, 0.24, 0.01, new THREE.MeshBasicMaterial({ color: 0x0a1612 }), 0.2, 0.98, 0.205, g);
+  deskModel(g);
   g.rotation.y = pick([0, Math.PI / 2, Math.PI, -Math.PI / 2]);
-  level.add(g); props.push({ i: idx(x, z), block: true });
+  level.add(g); props.push({ i: idx(x, z), block: true, g });
 }
 // ---------- modelos detalhados: fusível cartucho, cadeira de rodas, telefone de disco ----------
 const MDL = {
@@ -906,6 +957,64 @@ function batteryModel(parent) {
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   return g;
 }
+// ---------- estante de livros, mesa de escritório e TV/monitor de tubo ----------
+MDL.woodDark = new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.72 });
+MDL.steelGray = new THREE.MeshStandardMaterial({ color: 0x5d625f, roughness: 0.55, metalness: 0.55 });
+MDL.beige = new THREE.MeshStandardMaterial({ color: 0xbdb39a, roughness: 0.55 });
+MDL.spines = [0x6b2a22, 0x2c3a4a, 0x4a4a2a, 0x7a6a48, 0x2a2a2a, 0x5a3a28, 0x8a7a55, 0x3d4d3a, 0x6a5a6a].map(c => {
+  const t = tex(64, 256, (g, w, h) => { g.fillStyle = '#' + c.toString(16).padStart(6, '0'); g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(220,200,140,.75)'; g.fillRect(6, 30, w - 12, 4); g.fillRect(6, h - 50, w - 12, 4); g.fillRect(14, 60, w - 28, 70); grime(g, w, h, 4, 'rgba(0,0,0,A)', 10, 40, .35); speckle(g, w, h, 300, .15); });
+  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.85 });
+});
+MDL.pageMat = new THREE.MeshStandardMaterial({ color: 0xd8cfb4, roughness: 1 });
+function shelfModel(parent) {
+  const g = new THREE.Group(); parent.add(g); const Wd = 1.8, Hh = 2.25, D = 0.42, mat = Math.random() < 0.5 ? MDL.steelGray : MDL.woodDark;
+  const part = (w, h, d, x, y, z, m = mat) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; g.add(b); return b; };
+  part(0.035, Hh, D, -Wd / 2, Hh / 2, 0); part(0.035, Hh, D, Wd / 2, Hh / 2, 0); part(Wd, 0.035, D, 0, Hh, 0); part(Wd, 0.012, 0.012, 0, Hh / 2, -D / 2 + 0.006);
+  part(Wd, Hh, 0.012, 0, Hh / 2, -D / 2, new THREE.MeshStandardMaterial({ color: 0x1c1a17, roughness: 1 }));
+  for (let r = 0; r < 5; r++) {
+    const y = 0.08 + r * 0.5; part(Wd - 0.04, 0.025, D, 0, y, 0);
+    if (r === 4) continue;
+    let x = -Wd / 2 + 0.05;
+    while (x < Wd / 2 - 0.08) {
+      if (Math.random() < 0.08) { x += rand(0.1, 0.25); continue; }                                   // vão
+      if (Math.random() < 0.1) { const s = part(rand(0.25, 0.35), rand(0.06, 0.14), 0.3, x + 0.15, y + 0.05, 0.02, MDL.pageMat); s.rotation.y = rand(-.1, .1); x += 0.36; continue; }   // pilha de papéis
+      const bw = rand(0.03, 0.075), bh = rand(0.24, 0.42), bk = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, rand(0.22, 0.32)), [MDL.pageMat, MDL.pageMat, MDL.pageMat, MDL.pageMat, pick(MDL.spines), MDL.pageMat]);
+      bk.position.set(x + bw / 2, y + 0.0125 + bh / 2, 0.04); if (Math.random() < 0.12) { bk.rotation.z = rand(0.15, 0.3); bk.position.x += 0.04; } bk.castShadow = true; g.add(bk); x += bw + rand(0.002, 0.01);
+    }
+  }
+  g.position.y = 0; return g;
+}
+MDL.screenTex = tex(256, 200, (g, w, h) => {
+  g.fillStyle = '#050a07'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 3) { g.fillStyle = 'rgba(40,120,70,.08)'; g.fillRect(0, y, w, 1); }
+  g.fillStyle = 'rgba(90,230,140,.55)'; g.font = '13px monospace'; ['INST. S. LAZARO  -  SISTEMA 1985', '', 'C:\\> PRONTUARIO P-14', 'ACESSO NEGADO', '', 'C:\\> _'].forEach((l, i) => g.fillText(l, 14, 26 + i * 18));
+  const gr = g.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, w * 0.7); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.75)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
+function crtModel(parent) {
+  const g = new THREE.Group(); parent.add(g);
+  const front = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.06), MDL.beige); front.position.z = 0.17; g.add(front);
+  const back = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, 0.3, 4, 1), MDL.beige); back.rotation.set(Math.PI / 2, Math.PI / 4, 0); back.scale.set(1.2, 1, 0.95); back.position.z = -0.01; g.add(back);
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.27, 0.012), new THREE.MeshStandardMaterial({ color: 0x2a2824, roughness: 0.6 })); bezel.position.z = 0.2; g.add(bezel);
+  const screen = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14, Math.PI / 2 - 0.17, 0.34, Math.PI / 2 - 0.13, 0.26), new THREE.MeshStandardMaterial({ map: MDL.screenTex, emissive: 0x9affc0, emissiveMap: MDL.screenTex, emissiveIntensity: 0.35, roughness: 0.15, metalness: 0.1 }));
+  screen.position.z = -0.79; g.add(screen);
+  for (let i = 0; i < 3; i++) { const k = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.012, 10), MDL.steelGray); k.rotation.x = Math.PI / 2; k.position.set(0.13 + i * 0.022 - 0.022, -0.155, 0.205); g.add(k); }
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.005, 6, 4), new THREE.MeshBasicMaterial({ color: 0x40ff60 })); led.position.set(-0.17, -0.155, 0.205); g.add(led);
+  for (let i = 0; i < 10; i++) { const v = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.004, 0.01), MDL.steelGray); v.position.set(0, 0.06 - i * 0.015, -0.16); g.add(v); }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+function deskModel(parent) {
+  const g = new THREE.Group(); parent.add(g); const part = (w, h, d, x, y, z, m = MDL.woodDark) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; g.add(b); return b; };
+  part(1.5, 0.045, 0.78, 0, 0.755, 0); part(1.46, 0.02, 0.74, 0, 0.73, 0);
+  part(0.48, 0.71, 0.72, -0.48, 0.37, 0); part(0.04, 0.71, 0.72, 0.71, 0.37, 0); part(1.0, 0.36, 0.02, 0.22, 0.52, -0.34);   // gaveteiro, pé e painel de fundo
+  for (let i = 0; i < 3; i++) { part(0.44, 0.2, 0.02, -0.48, 0.15 + i * 0.22, 0.37, new THREE.MeshStandardMaterial({ color: 0x45321f, roughness: 0.65 })); part(0.1, 0.014, 0.02, -0.48, 0.2 + i * 0.22, 0.39, MDL.chrome); }
+  part(0.6, 0.004, 0.4, 0.15, 0.78, 0.12, new THREE.MeshStandardMaterial({ color: 0x2c4a32, roughness: 0.9 }));   // mata-borrão verde
+  for (let i = 0; i < 4; i++) { const p = part(0.21, 0.002, 0.29, rand(-0.5, 0.5), 0.781 + i * 0.002, rand(-0.1, 0.25), MDL.pageMat); p.rotation.y = rand(-0.6, 0.6); }
+  const kb = part(0.38, 0.03, 0.14, 0.2, 0.795, 0.2, MDL.beige); kb.rotation.x = -0.08;
+  for (let r = 0; r < 4; r++) for (let k = 0; k < 12; k++) part(0.022, 0.01, 0.022, 0.2 - 0.165 + k * 0.03, 0.815, 0.155 + r * 0.027, new THREE.MeshStandardMaterial({ color: 0x8a8270, roughness: 0.7 }));
+  const crt = crtModel(g); crt.position.set(0.2, 0.96, -0.12);
+  const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.09, 12, 1, true), MDL.cream); mug.position.set(-0.55, 0.83, 0.15); g.add(mug);
+  return g;
+}
 function addWheelchair(x, z, tipped) {
   const c = center(x, z), g = new THREE.Group(); g.position.set(c.x + rand(-.4, .4), 0, c.z + rand(-.4, .4));
   wheelchairModel(g);
@@ -1019,7 +1128,7 @@ function addPew(x, z) {   // banco de madeira da capela (encosto ao norte, volta
   box(1.9, 0.06, 0.45, M.wood, 0, 0.46, 0.05, g); box(1.9, 0.55, 0.05, M.wood, 0, 0.74, -0.18, g);
   for (const s of [-0.9, 0.9]) box(0.06, 0.46, 0.5, M.wood, s, 0.23, 0.02, g);
   g.rotation.y = rand(-.06, .06); if (Math.random() < 0.2) { g.rotation.z = 0.04; g.position.x += 0.1; }
-  level.add(g); props.push({ i: idx(x, z), block: true });
+  level.add(g); props.push({ i: idx(x, z), block: true, g });
 }
 function addAltar(x, z) {   // altar com velas e cruz na parede sul
   const c = center(x, z), g = new THREE.Group(); g.position.copy(c);
@@ -1028,7 +1137,7 @@ function addAltar(x, z) {   // altar com velas e cruz na parede sul
   const fm = new THREE.MeshBasicMaterial({ color: 0xffc070 });
   for (let i = 0; i < 9; i++) { const h = rand(0.08, 0.32), px = rand(-0.8, 0.8), pz = rand(-0.05, 0.5); cyl(0.022, 0.026, h, cm, px, 1.02 + h / 2, pz, g, 8); if (Math.random() < 0.7) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 4), fm); f.scale.y = 2; f.position.set(px, 1.04 + h, pz); g.add(f); } }
   box(0.12, 1.5, 0.06, M.wood, 0, 2.15, 0.92, g); box(0.75, 0.12, 0.06, M.wood, 0, 2.5, 0.92, g);
-  level.add(g); props.push({ i: idx(x, z), block: true });
+  level.add(g); props.push({ i: idx(x, z), block: true, g });
 }
 function addFurnace(x, z) {   // forno crematório (porta voltada para o norte, brasa no vão)
   const c = center(x, z), g = new THREE.Group(); g.position.copy(c);
@@ -1036,7 +1145,7 @@ function addFurnace(x, z) {   // forno crematório (porta voltada para o norte, 
   box(1.05, 0.85, 0.06, M.rust, 0, 0.95, -0.57, g);
   box(0.9, 0.05, 0.03, new THREE.MeshBasicMaterial({ color: 0xff6a20 }), 0, 0.53, -0.6, g);
   cyl(0.03, 0.03, 0.5, M.steel, 0.42, 0.95, -0.66, g, 6).rotation.z = Math.PI / 2;
-  level.add(g); props.push({ i: idx(x, z), block: true });
+  level.add(g); props.push({ i: idx(x, z), block: true, g });
 }
 const ARC_RIGS = [];
 function addArcRig(x, z, tx, tz) {   // poste com refletor de lâmpada de arco apontado para o centro da sala
@@ -1047,7 +1156,7 @@ function addArcRig(x, z, tx, tz) {   // poste com refletor de lâmpada de arco a
   refl.rotation.x = Math.PI / 2; head.add(refl);
   const glow = new THREE.Mesh(new THREE.CircleGeometry(0.38, 24), new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xeaf4ff, emissiveIntensity: 0 })); glow.position.z = -0.05; head.add(glow);
   const t = center(tx, tz); g.rotation.y = Math.atan2(t.x - c.x, t.z - c.z);
-  level.add(g); props.push({ i: idx(x, z), block: true }); ARC_RIGS.push(glow);
+  level.add(g); props.push({ i: idx(x, z), block: true, g }); ARC_RIGS.push(glow);
 }
 // câmaras de privação
 [[44, 2], [50, 2], [54, 3], [48, 10], [54, 11]].forEach(p => addBed(...p));
@@ -1090,7 +1199,7 @@ function addBoneShelf(x, z) {
   box(1.9, 2.4, 0.6, M.rust, 0, 1.2, 0, g);
   const bm = new THREE.MeshStandardMaterial({ color: 0xcfc6a8, roughness: 0.75 });
   for (let r = 0; r < 4; r++) for (let i = 0; i < 6; i++) { const sk = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), bm); sk.scale.set(0.85, 1, 1.1); sk.position.set(-0.75 + i * 0.3 + rand(-.04, .04), 0.42 + r * 0.55, -0.1); sk.rotation.y = rand(-1, 1); sk.castShadow = true; g.add(sk); if (Math.random() < 0.6) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.42, 6), bm); b.rotation.z = Math.PI / 2 + rand(-.2, .2); b.position.set(-0.75 + i * 0.3, 0.33 + r * 0.55, 0.12); g.add(b); } }
-  level.add(g); props.push({ i: idx(x, z), block: true });
+  level.add(g); props.push({ i: idx(x, z), block: true, g });
 }
 [[16, 38], [19, 38], [22, 38], [16, 41], [19, 41], [24, 41]].forEach(p => addBoneShelf(...p));
 addTable(21, 40, true); addPapers(18, 40, 5);
@@ -1108,10 +1217,10 @@ addBed(62, 39); addDesk(57, 42); addShelf(56, 38); addLocker(62, 42);
   const bark = new THREE.MeshStandardMaterial({ color: 0x2a221a, roughness: 1 });
   cyl(0.18, 0.28, 3.4, bark, 0, 1.7, 0, tr, 8);
   for (let i = 0; i < 7; i++) { const b = cyl(0.03, 0.08, rand(1.2, 2.2), bark, 0, 0, 0, tr, 5); b.position.set(rand(-.2, .2), rand(2.2, 3.3), rand(-.2, .2)); b.rotation.set(rand(-1, 1), rand(0, 6), rand(-1.1, 1.1)); }
-  props.push({ i: idx(26, 46), block: true });
+  props.push({ i: idx(26, 46), block: true, g: tr });
   const fo = new THREE.Group(); fo.position.copy(center(34, 47)); level.add(fo);
   cyl(1.1, 1.2, 0.5, M.concrete, 0, 0.25, 0, fo, 20); cyl(0.95, 0.95, 0.02, new THREE.MeshStandardMaterial({ color: 0x0c1410, roughness: 0.05, metalness: 0.5 }), 0, 0.45, 0, fo, 20); cyl(0.12, 0.15, 1.1, M.concrete, 0, 0.8, 0, fo, 10);
-  props.push({ i: idx(34, 47), block: true });
+  props.push({ i: idx(34, 47), block: true, g: fo });
   const bench = new THREE.Group(); bench.position.copy(center(30, 47)); bench.position.z += 0.5; level.add(bench);
   box(1.8, 0.08, 0.5, M.wood, 0, 0.45, 0, bench); box(1.8, 0.5, 0.06, M.wood, 0, 0.78, 0.25, bench);
   for (const sx of [-0.8, 0.8]) box(0.08, 0.45, 0.45, M.steel, sx, 0.22, 0, bench);
@@ -1135,6 +1244,54 @@ const CELESTE = new THREE.Group();
   const cap = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.1), new THREE.MeshStandardMaterial({ color: 0xe8e4d8 })); cap.position.set(0, 1.5, 0.02); g.add(cap);
   for (const sx of [-1, 1]) { const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.42, 4, 8), uni); arm.position.set(sx * 0.2, 0.85, 0.12); arm.rotation.x = -0.9; g.add(arm); }
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
+}
+// ---------- mobília das alas novas (sorteada a cada partida; as salas são sempre as mesmas) ----------
+const CULL = [];        // objetos das alas novas: somem quando estão longe (desempenho)
+const GEN_USED = new Set();
+const ROOM_CELL = r => [Math.floor((r.x0 + r.x1) / 2), Math.floor((r.z0 + r.z1) / 2)];
+// onde ficam os 6 fusíveis reserva (enfermarias do Asilo Antigo) — fixo, para os saves
+const SPARE_SPOTS = (() => { const rooms = GEN_ROOMS.filter(r => r.region === 'asilo'); return [0.05, 0.22, 0.4, 0.58, 0.76, 0.95].map(t => ROOM_CELL(rooms[Math.floor(t * (rooms.length - 1))])); })();
+{
+  const before = level.children.length;
+  SPARE_SPOTS.forEach(([x, z]) => GEN_USED.add(idx(x, z)));
+  let shelves = 0, desks = 0;
+  const free = (x, z) => grid[idx(x, z)] === '.' && !GEN_USED.has(idx(x, z));
+  const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  for (const r of GEN_ROOMS) {
+    const doors = [r.door, r.door2].filter(Boolean);
+    const nearDoor = (x, z) => doors.some(([dx, dz]) => Math.abs(dx - x) + Math.abs(dz - z) <= 1);
+    const cells = []; for (let z = r.z0; z <= r.z1; z++) for (let x = r.x0; x <= r.x1; x++) if (!nearDoor(x, z)) cells.push([x, z]);
+    const edge = cells.filter(([x, z]) => x === r.x0 || x === r.x1 || z === r.z0 || z === r.z1);
+    const take = arr => { for (let k = 0; k < 14; k++) { const c = pick(arr); if (c && free(c[0], c[1])) { GEN_USED.add(idx(c[0], c[1])); return c; } } return null; };
+    const roll = Math.random();
+    if (r.region === 'asilo') {
+      if (roll < 0.34) { for (let i = ri(2, 4); i > 0; i--) { const c = take(edge); if (c) addBed(c[0], c[1], { body: Math.random() < 0.1 }); } const c = take(cells); if (c) addIV(c[0], c[1]); }
+      else if (roll < 0.52) { const c = take(edge); if (c) addLocker(c[0], c[1]); const c2 = take(edge); if (c2) addBed(c2[0], c2[1]); }
+      else if (roll < 0.62 && shelves < 7) { const c = take(edge); if (c) { addShelf(c[0], c[1]); shelves++; } const c2 = take(cells); if (c2) addWheelchair(c2[0], c2[1], true); }
+      else if (roll < 0.74) { const c = take(cells); if (c) addTable(c[0], c[1], Math.random() < 0.25); }
+      else if (roll < 0.88) { const c = take(cells); if (c) addWheelchair(c[0], c[1], Math.random() < 0.5); const c2 = take(edge); if (c2) addLocker(c2[0], c2[1]); }
+    } else {
+      if (roll < 0.22) { const c = take(edge); if (c) addLocker(c[0], c[1]); const c2 = take(edge); if (c2) addLocker(c2[0], c2[1]); }
+      else if (roll < 0.36 && desks < 7) { const c = take(edge); if (c) { addDesk(c[0], c[1]); desks++; } }
+      else if (roll < 0.5) { const c = take(edge); if (c) addBed(c[0], c[1]); const c2 = take(cells); if (c2) addIV(c2[0], c2[1]); }
+      else if (roll < 0.58 && shelves < 10) { const c = take(edge); if (c) { addShelf(c[0], c[1]); shelves++; } }
+      else if (roll < 0.72) { const c = take(cells); if (c) addBoiler(c[0], c[1]); }
+      else if (roll < 0.85) { const c = take(cells); if (c) addWheelchair(c[0], c[1], true); }
+    }
+    if (Math.random() < 0.6) { const c = take(cells); if (c) addPapers(c[0], c[1], ri(3, 7)); }
+  }
+  // corredores: papéis, cadeiras e soro largados
+  for (let k = 0; k < 26; k++) {
+    const z = pick([13, 14, 35, 36, 57, 58, 67, 68]), x = z < 50 ? ri(67, 127) : ri(5, 127); if (!free(x, z)) continue;
+    GEN_USED.add(idx(x, z)); const t = Math.random(); if (t < 0.5) addPapers(x, z, ri(2, 5)); else if (t < 0.8) addWheelchair(x, z, Math.random() < 0.4); else addIV(x, z);
+  }
+  for (let i = before; i < level.children.length; i++) CULL.push(level.children[i]);
+}
+let cullT = 0;
+function updateCull(dt) {
+  cullT -= dt; if (cullT > 0) return; cullT = 0.25;
+  const px = camera.position.x, pz = camera.position.z, R2 = 40 * 40;
+  for (const o of CULL) { const dx = o.position.x - px, dz = o.position.z - pz; o.visible = dx * dx + dz * dz < R2; }
 }
 rebuildBlocked();
 
@@ -1194,31 +1351,50 @@ const DECAL = {
   })
 };
 const decalMats = {}; for (const k in DECAL) decalMats[k] = new THREE.MeshStandardMaterial({ map: DECAL[k], transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: k === 'blood' || k === 'smear' || k === 'hand' ? 0.22 : 0.95, metalness: 0 });
-const BLOODY = { necroterio: 0.6, autopsia: 0.6, pacientes: 0.45, corredor: 0.3, subsolo: 0.25, enfermaria: 0.25, admin: 0.12, recepcao: 0.15, rua: 0, galerias: 0.3, ossario: 0.5, reservatorio: 0.2, quarto: 0.1, patio: 0, leste: 0.35, privacao: 0.55, diretoria: 0.2, gravacao: 0.15, capela: 0.3, fototerapia: 0.5, crematorio: 0.45 };
-for (let n = 0; n < 110; n++) {
-  const i = pick(FREE_CELLS_PRE()), x = i % W, z = (i / W) | 0, rg = regionAt(x, z); if (rg === 'rua') continue;
+const BLOODY = { pavnovo: 0.2, asilo: 0.35, escada: 0.3, necroterio: 0.6, autopsia: 0.6, pacientes: 0.45, corredor: 0.3, subsolo: 0.25, enfermaria: 0.25, admin: 0.12, recepcao: 0.15, rua: 0, galerias: 0.3, ossario: 0.5, reservatorio: 0.2, quarto: 0.1, patio: 0, leste: 0.35, privacao: 0.55, diretoria: 0.2, gravacao: 0.15, capela: 0.3, fototerapia: 0.5, crematorio: 0.45 };
+for (const [NF, NW, CELLS, CL] of [[110, 90, FREE_CELLS_PRE(), null], [190, 150, FREE_CELLS_NEW(), CULL]]) {
+for (let n = 0; n < NF; n++) {
+  const i = pick(CELLS), x = i % W, z = (i / W) | 0, rg = regionAt(x, z); if (rg === 'rua') continue;
   const kind = Math.random() < BLOODY[rg] ? (Math.random() < 0.35 ? 'smear' : 'blood') : (Math.random() < 0.7 ? 'stain' : 'mold');
   const sz = kind === 'smear' ? rand(0.6, 1.0) : rand(0.5, 1.9);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(sz, kind === 'smear' ? sz * rand(2, 3.5) : sz), decalMats[kind]);
-  const c = center(x, z); m.rotation.x = -Math.PI / 2; m.rotation.z = rand(0, 6.3); m.position.set(c.x + rand(-.7, .7), 0.004 + n * 0.00005, c.z + rand(-.7, .7)); m.receiveShadow = true; m.renderOrder = 1; level.add(m);
+  const c = center(x, z); m.rotation.x = -Math.PI / 2; m.rotation.z = rand(0, 6.3); m.position.set(c.x + rand(-.7, .7), 0.004 + n * 0.00005, c.z + rand(-.7, .7)); m.receiveShadow = true; m.renderOrder = 1; level.add(m); if (CL) CL.push(m);
 }
-for (let n = 0; n < 90; n++) {
-  const i = pick(FREE_CELLS_PRE()), x = i % W, z = (i / W) | 0, rg = regionAt(x, z); if (rg === 'rua') continue;
+for (let n = 0; n < NW; n++) {
+  const i = pick(CELLS), x = i % W, z = (i / W) | 0, rg = regionAt(x, z); if (rg === 'rua') continue;
   const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]].filter(([dx, dz]) => isWall(x + dx, z + dz)); if (!dirs.length) continue;
   const [dx, dz] = pick(dirs), roll = Math.random();
   const kind = roll < 0.35 ? 'drip' : roll < 0.6 ? 'mold' : roll < 0.6 + BLOODY[rg] * 0.5 ? (Math.random() < 0.4 ? 'hand' : 'blood') : 'stain';
   const wv = kind === 'drip' ? rand(0.4, 0.9) : rand(0.4, 1.3), hv = kind === 'drip' ? rand(1.2, 2.6) : wv;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(wv, hv), decalMats[kind]);
   const c = center(x, z); m.position.set(c.x + dx * (CS / 2 - 0.012) + (dz ? rand(-.6, .6) : 0), kind === 'drip' ? CFG.wallH - hv / 2 - 0.05 : kind === 'hand' ? rand(0.9, 1.6) : rand(0.3, 2.3), c.z + dz * (CS / 2 - 0.012) + (dx ? rand(-.6, .6) : 0));
-  m.rotation.y = Math.atan2(-dx, -dz); if (kind !== 'drip') m.rotation.z = rand(-0.5, 0.5); m.renderOrder = 1; level.add(m);
+  m.rotation.y = Math.atan2(-dx, -dz); if (kind !== 'drip') m.rotation.z = rand(-0.5, 0.5); m.renderOrder = 1; level.add(m); if (CL) CL.push(m);
 }
-function FREE_CELLS_PRE() { if (!FREE_CELLS_PRE.c) { FREE_CELLS_PRE.c = []; for (let i = 0; i < W * H; i++) if (!blocked[i]) FREE_CELLS_PRE.c.push(i); } return FREE_CELLS_PRE.c; }
+}
+function OLD_AREA(i) { const x = i % W, z = (i / W) | 0; return x < 66 && z < 50 && !(x <= 3 && z >= 33); }
+function FREE_CELLS_PRE() { if (!FREE_CELLS_PRE.c) { FREE_CELLS_PRE.c = []; for (let i = 0; i < W * H; i++) if (!blocked[i] && OLD_AREA(i)) FREE_CELLS_PRE.c.push(i); } return FREE_CELLS_PRE.c; }
+function FREE_CELLS_NEW() { if (!FREE_CELLS_NEW.c) { FREE_CELLS_NEW.c = []; for (let i = 0; i < W * H; i++) if (!blocked[i] && !OLD_AREA(i)) FREE_CELLS_NEW.c.push(i); } return FREE_CELLS_NEW.c; }
 
 // Fusíveis (1 por setor, ordem sugerida F1→F5)
 const FUSES = [
   addFuse(1, 26, 3, 0.05), addFuse(2, 30, 1, 0.05), addFuse(3, 13, 10, 0.05),
-  addFuse(4, 2, 24, 0.05), addFuse(5, 17, 32, 0.05)
+  addFuse(4, 2, 24, 0.05), addFuse(5, 17, 32, 0.05),
+  // reservas (1.3): se um fusível trincar no encaixe, é aqui que se acha outro
+  ...SPARE_SPOTS.map(([x, z], k) => addFuse(6 + k, x, z, 0.05))
 ];
+// se faltar fusível para completar o quadro (todos trincaram), aparece mais um no Asilo Antigo
+function ensureFuses() {
+  const need = 5 - P.installed, have = P.carry.length + FUSES.filter(f => f.active && !f.broken).length;
+  if (have >= need) return false;
+  const rooms = GEN_ROOMS.filter(r => r.region === 'asilo'), r = pick(rooms), [x, z] = ROOM_CELL(r);
+  FUSES.push(addFuse(FUSES.reduce((m, f) => Math.max(m, f.n), 0) + 1, x, z, 0.05)); return true;
+}
+// alas novas: pilhas e garrafas
+{
+  const rooms = GEN_ROOMS.slice().sort(() => Math.random() - 0.5);
+  rooms.slice(0, 11).forEach(r => addBattery(r.x0 + Math.floor(Math.random() * (r.x1 - r.x0 + 1)), r.z0 + Math.floor(Math.random() * (r.z1 - r.z0 + 1))));
+  rooms.slice(11, 15).forEach(r => addPickup('bottle', 1, r.x1, r.z0));
+}
 // pilhas em lugares sorteados a cada partida (12 de 22 pontos possíveis)
 [[17, 10], [41, 10], [40, 18], [30, 24], [13, 17], [8, 6], [3, 30], [55, 7], [46, 30], [63, 14], [57, 23], [62, 10], [4, 13], [33, 13], [21, 3], [11, 10], [45, 3], [58, 10], [47, 22], [50, 29], [25, 43], [44, 39]]
   .map(p => [Math.random(), p]).sort((a, b) => a[0] - b[0]).slice(0, 12).forEach(([, p]) => addBattery(...p));
@@ -1244,6 +1420,16 @@ addNote(51, 17, 'DIÁRIO DO PADRE INÁCIO', 'Pediram que eu abençoasse uma gave
 addNote(53, 28, 'ORDEM DE SERVIÇO 11/1984', 'Incinerar todos os prontuários do Programa Noite Longa.\n\nNÃO incinerar as fitas da sala de gravação.\nNÃO abrir a câmara 3.\nNÃO incinerar o conteúdo da gaveta 7.\n\nJá tentamos. Ele não estava lá dentro quando o forno acendeu.\n\n— Diretoria Clínica');
 addNote(62, 9, 'ETIQUETA DO ARQUIVO', 'FITAS — PROGRAMA NOITE LONGA\nSessões 001 a 094 (1982–1983)\n\nTodas as fitas foram retiradas. Faltam três.\nUma voltou para a câmara 3. Uma está aqui. A última o doutor leva para a capela.');
 
+// alas novas (1.3)
+{
+  const as = GEN_ROOMS.filter(r => r.region === 'asilo'), pv = GEN_ROOMS.filter(r => r.region === 'pavnovo'), at = (r, dx = 1, dz = 1) => [r.x0 + dx, r.z1 - dz];
+  addNote(3, 35, 'PLACA NA ESCADARIA', 'ASILO DE ALIENADOS SÃO LÁZARO\nfundado em 1931\n\n"Ordem, silêncio e luz."\n\nAla desativada em 1979, quando o instituto mudou para o prédio de cima.\nAcesso só para a manutenção.');
+  addNote(...at(as[3]), 'ALMOXARIFADO — INVENTÁRIO 1979', 'Fusível cartucho 60 A (porcelana): 6 unidades.\nLargados nas enfermarias do asilo depois da mudança.\n\nATENÇÃO: a base do QG-1 está com a garra frouxa. Encaixar devagar: alinhar as lâminas, empurrar até o fundo, travar.\nFusível que entra torto TRINCA.');
+  addNote(...at(as[Math.floor(as.length * 0.45)]), 'BILHETE DO OSMAR', 'Desci até o asilo velho para pegar fusível reserva. Tem uns seis largados pelas enfermarias daqui de baixo.\n\nO quadro lá em cima come fusível. Se entrar torto, trinca na mão. Sem pressa.\n\nAqui embaixo ele não vem. Eu acho.');
+  addNote(...at(as[Math.floor(as.length * 0.8)], 2, 1), 'PRONTUÁRIO — 1934', 'Paciente M. S., 41 anos.\n"Diz que alguém respira atrás das paredes da enfermaria 9."\n\nConduta: isolamento no escuro por 30 dias.\n\n(Nota a lápis, 1983: o Dr. Varela pediu este prontuário ao arquivo. Disse que era "o primeiro caso".)');
+  addNote(...at(pv[0]), 'PLACA DA OBRA', 'PAVILHÃO NOVO — AMPLIAÇÃO DO PROGRAMA NOITE LONGA\nInício: 08/1983 · Previsão: 12/1984\n\nOBRA EMBARGADA EM 02/1984.\n\nResponsável técnico: Dr. Antônio Varela');
+  addNote(...at(pv[Math.floor(pv.length * 0.55)]), 'PLANTA RISCADA', 'Quarenta câmaras novas. Sem janelas, sem tomadas, portas com gaveta.\n\n(Escrito a caneta, por cima da planta:)\n"Para quantos mais, Antônio?"\n— C.');
+}
 // fitas, lâmpadas de arco e o cartão da diretoria
 const LETTER = ['CARTA DO DR. ANTÔNIO VARELA', 'Senhor eletricista,\n\nquando o senhor ler isto, eu já terei tomado o frasco inteiro. Quatro anos esperando alguém religar a luz deste lugar e, quando finalmente acontece, descubro que não tenho coragem de encarar o que vem depois.\n\nO cartão no meu bolso abre a sala de fototerapia. A porta da frente não abre com cartão nenhum: a trava de segurança só cede com uma sobrecarga na rede. A descarga das lâmpadas de arco faz isso.\n\nDez mil lux. Foi assim que eu matei o Tomás. É a única coisa que pode terminar o que eu comecei.\n\nA Celeste vai falar com o senhor pelo alto-falante. Confie nela mais do que confiaria em mim: foi ela que alimentou o menino durante nove meses e nunca deixou de ir até a gaveta.\n\nEscondi as três lâmpadas dele: uma no forno do crematório, uma no altar da capela e uma na câmara fria do necrotério, onde ele dormiu três dias.\n\nEncaixe as três no console. Depois apague a sua lanterna: ele não chega perto de quem carrega luz. Deixe que ele o siga para dentro da sala, e só então acione a descarga. E não olhe para a luz.\n\nPeça perdão a ele por mim. Ele não vai ouvir.\n\n— A. Varela'];
 const TAPES = [[1, 30, 4], [2, 24, 10], [3, 52, 1], [4, 60, 9], [5, 52, 9], [6, 62, 23], [7, 57, 39], [8, 22, 39], [9, 37, 30]].map(([n, x, z]) => addPickup('tape', n, x, z));
@@ -1420,7 +1606,7 @@ makeDoor('fogo', [[43, 13], [43, 14]], 0.35, 2 * CS, 43 * CS + 1, 14 * CS, new T
   const t = tex(512, 256, (g, w, h) => { g.fillStyle = '#b8901c'; g.fillRect(0, 0, w, h); g.fillStyle = '#111'; for (let i = -h; i < w; i += 60) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 30, 0); g.lineTo(i + 30 + h, h); g.lineTo(i + h, h); g.fill(); } g.fillStyle = '#d9d2bc'; g.fillRect(30, 60, w - 60, h - 120); g.fillStyle = '#7a1510'; g.font = 'bold 40px monospace'; g.textAlign = 'center'; g.fillText('PAVILHÃO LESTE', w / 2, 112); g.fillStyle = '#111'; g.font = 'bold 26px monospace'; g.fillText('INTERDITADO · 1984', w / 2, 160); grime(g, w, h, 20, 'rgba(60,40,10,A)', 10, 50, .5); });
   const p = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 })); p.rotation.y = -Math.PI / 2; p.position.set(-0.18, 0.2, 0); DOORS.fogo.mesh.add(p);
 }
-makeDoor('office', [[57, 6]], 0.25, CS, 57 * CS + 1, 6 * CS + 1, new THREE.Vector3(56 * CS + 1.2, 0, 6 * CS + 1), new THREE.Vector3(57 * CS - 0.03, 1.35, 7 * CS + 0.5), -Math.PI / 2);
+makeDoor('office', [[57, 6]], 0.25, CS, 57 * CS + 1, 6 * CS + 1, new THREE.Vector3(56 * CS + 1.2, 0, 6 * CS + 1));
 makeDoor('foto', [[59, 15]], CS, 0.25, 59 * CS + 1, 15 * CS + 1, new THREE.Vector3(59 * CS + 1, 0, 14 * CS + 1.2), new THREE.Vector3(58 * CS + 1.4, 1.3, 15 * CS - 0.03), Math.PI);
 makeDoor('foto2', [[60, 26]], CS, 0.25, 60 * CS + 1, 26 * CS + 1, new THREE.Vector3(60 * CS + 1, 0, 27 * CS + 0.8), new THREE.Vector3(61 * CS + 0.4, 1.3, 27 * CS + 0.03), 0);
 DOORS.foto2.it.reader = DOORS.foto.it.reader = true;
@@ -1470,7 +1656,7 @@ const CONSOLE = { sockets: [], pos: new THREE.Vector3(64 * CS + 0.2, 0, 20 * CS 
   cyl(0.05, 0.05, 0.1, new THREE.MeshStandardMaterial({ color: 0x7a1510 }), 0.8, 1.52, -0.04, g, 10);
   const plate = tex(256, 64, (q, w, h) => { q.fillStyle = '#c9c1a6'; q.fillRect(0, 0, w, h); q.fillStyle = '#111'; q.font = 'bold 20px monospace'; q.textAlign = 'center'; q.fillText('FOTOTERAPIA · 10.000 LX', w / 2, 40); });
   const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.22), new THREE.MeshStandardMaterial({ map: plate })); pl.position.set(0, 0.7, 0.41); g.add(pl);
-  props.push({ i: idx(64, 20), block: true });
+  props.push({ i: idx(64, 20), block: true, g });
   CONSOLE.show = i => { const s = CONSOLE.sockets[i]; if (!s) return; s.lamp.visible = true; s.pilot.material.color.set(0x40ff70); };
   interact.push({ type: 'console', pos: CONSOLE.pos, active: true });
 }
@@ -1521,6 +1707,11 @@ addLight(61.5, 3.5, 0xffd9a0, 12, 8, 0.7, 'diretoria', false, 'red');
 addLight(59, 40, 0xffa050, 8, 8, 0.5, 'quarto', false, 'red');
 addLight(37, 29.5, 0xffd9a0, 6, 7, 0.4, 'vigia', true, 'red');
 const moon = addLight(30.5, 47, 0x6d84a8, 6, 14, 0.35, 'patio', false, 'red'); moon.fixture.visible = false; moon.pos.y = 7;
+// alas novas (1.3): emergência nos corredores e lâmpadas em parte das salas
+for (let x = 70; x <= 126; x += 9) { addLight(x + 0.5, 14, 0xff2a18, 4, 7, 0.3, 'pavnovo', false, 'red'); addLight(x + 0.5, 36, 0xff2a18, 4, 7, 0.3, 'pavnovo', false, 'red'); }
+for (let x = 6; x <= 126; x += 10) { addLight(x + 0.5, 58, 0xffb070, 4, 7, 0.3, 'asilo', true, 'red'); addLight(x + 0.5, 68, 0xffb070, 4, 7, 0.3, 'asilo', true, 'red'); }
+addLight(3, 40, 0xff2a18, 4, 7, 0.3, 'escada', true, 'red'); addLight(3, 52, 0xffb070, 4, 7, 0.3, 'escada', true, 'red');
+GEN_ROOMS.forEach((r, i) => { if ((i * 7) % 20 < 7) addLight((r.x0 + r.x1 + 1) / 2, (r.z0 + r.z1 + 1) / 2, r.region === 'asilo' ? 0xd9e8c8 : 0xcfeee5, 16, 10, 1.0, r.region, r.region === 'asilo'); });
 
 const lightGrid = new Float32Array(W * H);
 let blackout = 0;
@@ -2602,6 +2793,8 @@ function animateCreature(dt, time) {
    INPUT
    --------------------------------------------------------------- */
 addEventListener('keydown', e => {
+  if (KP.active) { if (e.code === 'Tab' || e.code === 'Backspace') e.preventDefault(); kpKeyEvent(e); return; }
+  if (FZ.active) { if (e.code === 'Space' || e.code === 'Tab') e.preventDefault(); fzKeyEvent(e); return; }
   if (UI.modal) { if (e.code === 'Tab') e.preventDefault(); if (!e.repeat && (e.code === 'KeyE' || e.code === 'Enter' || e.code === 'Space' || e.code === 'Escape')) closeModal(); if (UI.modal === 'doc' && (e.code === 'KeyS' || e.code === 'ArrowDown')) $('doc_p').scrollTop += 60; if (UI.modal === 'doc' && (e.code === 'KeyW' || e.code === 'ArrowUp')) $('doc_p').scrollTop -= 60; return; }
   if (e.code === 'Tab') { e.preventDefault(); if (playing) { if (OPT.hard) { if (!e.repeat) msg('Modo Pesadelo: sem mapa.', 1.5); } else showMap(true); } }
   if (e.repeat) return;
@@ -2624,7 +2817,7 @@ addEventListener('mouseup', e => { if (e.button === 2) mouseFocus = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('mousemove', e => {
   const locked = document.pointerLockElement === canvas;
-  if (!playing || paused || P.dead || UI.modal || (!locked && !(noLock && (e.buttons & 1)))) return;
+  if (!playing || paused || P.dead || UI.modal || KP.active || FZ.active || (!locked && !(noLock && (e.buttons & 1)))) return;
   const sens = 0.0022 * OPT.sens / 100; P.yaw -= e.movementX * sens; P.pitch = clamp(P.pitch - e.movementY * sens, -1.35, 1.35);
   if (P.hidden) { const base = Math.atan2(-P.hidden.face.x, -P.hidden.face.z); let d = P.yaw - base; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; P.yaw = base + clamp(d, -0.6, 0.6); P.pitch = clamp(P.pitch, -0.4, 0.3); }
 });
@@ -2637,9 +2830,9 @@ function lockFail() { if (noLock) return; noLock = true; msg('Captura do mouse i
 document.addEventListener('pointerlockerror', lockFail);
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas; if (locked) hadLock = true;
-  if (!locked && hadLock && playing && !P.dead && !P.won && !paused && !UI.modal) pauseGame();
+  if (!locked && hadLock && playing && !P.dead && !P.won && !paused && !UI.modal && !KP.active && !FZ.active) pauseGame();
 });
-canvas.addEventListener('click', () => { if (playing && !paused && document.pointerLockElement !== canvas) lock(); });
+canvas.addEventListener('click', () => { if (playing && !paused && !KP.active && !FZ.active && document.pointerLockElement !== canvas) lock(); });
 $('retry').onclick = () => { $('dead').style.display = 'none'; respawn(); lock(); };
 $('again').onclick = () => location.reload();
 
@@ -2816,7 +3009,7 @@ addEventListener('keyup', e => { if ((MODE === 'intro' || MODE === 'cut') && (e.
 function applyProgress(sv) {
   const ids = (sv && sv.ids) || [];
   for (const n of ids) {
-    const f = FUSES.find(x => x.n === n); if (!f || !f.active) continue;
+    let f = FUSES.find(x => x.n === n); if (!f) { f = addFuse(n, 21, 21, 0.05); FUSES.push(f); } if (!f.active) continue;
     f.active = false; f.mesh.visible = false; P.installed++; P.installedIds.push(n);
     const sk = panel.sockets[P.installed - 1].material; sk.color.set(0x0a3a12); sk.emissive.set(0x40ff70); sk.emissiveIntensity = 2.2; panel.fuses[P.installed - 1].visible = true;
     LIGHTS.filter(l => l.sector === SECTOR_ORDER[P.installed - 1]).forEach(l => { l.on = true; });
@@ -2993,7 +3186,7 @@ function promptFor(it) {
       if (it.door.key === 'alcapao') return 'Alçapão da escada de serviço — trancado com corrente';
       if (it.door.key === 'grade') return 'Grade enferrujada — emperrada';
       if (it.door.key === 'patio') return PROG.crank ? '[segure E] girar a manivela do portão' : 'Portão do Pátio Interno — falta a manivela';
-      if (it.door.key === 'office') return PROG.tapes.length >= 3 ? '[E] digitar o código 1-2-0-3' : `Teclado numérico — você não sabe o código (${PROG.tapes.length}/3 fitas)`;
+      if (it.door.key === 'office') return '[E] usar o teclado numérico';
       return PROG.card ? '[E] passar o cartão da diretoria' : 'Leitor de cartão — ACESSO RESTRITO À DIRETORIA';
     case 'console':
       if (PROG.burned || PROG.ch > 3) return 'Console queimado. Cheiro de formol e carne.';
@@ -3004,14 +3197,14 @@ function promptFor(it) {
     case 'panel':
       if (PROG.ch >= 2) return 'Quadro Geral QG-1 — energizado';
       if (P.installed >= 5) return AI.ignition ? (exitDoor.opening ? 'A PORTA ESTÁ ABRINDO — CORRA' : 'IGNIÇÃO EM ANDAMENTO… SOBREVIVA') : '[E] puxar a alavanca de ignição';
-      return P.carry.length ? `[segure E] instalar fusível (${P.carry.length} na mão)` : `Painel principal — ${P.installed}/5 fusíveis`;
+      return P.carry.length ? `[E] encaixar fusível (${P.carry.length} na mão)` : `Painel principal — ${P.installed}/5 fusíveis`;
   }
   return '';
 }
 function pressInteract() {
   const it = findInteract(); if (!it) return;
   if (it.type === 'unhide') return unhide();
-  if (it.type === 'fuse') { it.active = false; it.mesh.visible = false; P.carry.push(it); SFX.pickup(); emitNoise(it.pos, CFG.noise.pickup, 2); msg(`Fusível ${it.n} — leve ao painel na recepção.`, 3); updateCarried(); silenceAmbience(1); }
+  if (it.type === 'fuse') { it.active = false; it.mesh.visible = false; P.carry.push(it); SFX.pickup(); emitNoise(it.pos, CFG.noise.pickup, 2); msg(it.n > 5 ? 'Fusível reserva — leve ao Quadro Geral, na recepção.' : `Fusível ${it.n} — leve ao painel na recepção.`, 3); updateCarried(); silenceAmbience(1); }
   if (it.type === 'battery') { it.active = false; it.mesh.visible = false; const gain = OPT.hard ? 20 : 35; fl.battery = Math.min(100, fl.battery + gain); SFX.pickup(); msg(`+${gain}% de bateria`, 2); }
   if (it.type === 'note') { SFX.click(); showDoc(it.title, it.text, it.img ? 'photo' : undefined, null, it.img); }
   if (it.type === 'tape') takeTape(it);
@@ -3024,9 +3217,10 @@ function pressInteract() {
   if (it.type === 'foto') { it.active = false; it.mesh.visible = false; SFX.click(); noteExtra('fotos', it.n); showDoc(FOTOS[it.n][0], FOTOS[it.n][1], 'photo', null, 'foto_' + 'abcdef'[it.n - 1]); }
   if (it.type === 'street') { stopTape(false); win(); }
   if (it.type === 'exit') tone({ f: 160, type: 'square', peak: 0.06, d: 0.3 });
-  if (it.type === 'door') { if (it.door.key === 'office') useKeypad(); else if (it.door.key === 'foto' || it.door.key === 'foto2') useReader(); else if (it.door.key === 'patio' && !PROG.crank) msg('O mecanismo do portão precisa de uma manivela. A Celeste falou do quarto dela.', 3); else if (it.door.key !== 'patio') tone({ f: 160, type: 'square', peak: 0.06, d: 0.25 }); }
+  if (it.type === 'door') { if (it.door.key === 'office') enterKeypad(); else if (it.door.key === 'foto' || it.door.key === 'foto2') useReader(); else if (it.door.key === 'patio' && !PROG.crank) msg('O mecanismo do portão precisa de uma manivela. A Celeste falou do quarto dela.', 3); else if (it.door.key !== 'patio') tone({ f: 160, type: 'square', peak: 0.06, d: 0.25 }); }
   if (it.type === 'console' && PROG.ch === 3 && !PROG.burned && PROG.lamps.length >= 3 && FOTO.cool <= 0) discharge();
   if (it.type === 'hide') hide(it.spot);
+  if (it.type === 'panel' && PROG.ch === 1 && P.installed < 5 && P.carry.length) startFuseGame();
   if (it.type === 'panel' && P.installed >= 5 && !AI.ignition && PROG.ch === 1) startIgnition();
 }
 function updateCarried() {
@@ -3334,7 +3528,7 @@ function updateObjective() {
   const head = `CAPÍTULO ${['', 'I', 'II', 'III', 'IV'][PROG.ch]} · ${CH_NAMES[PROG.ch]}`;
   let t = '';
   if (PROG.ch === 1) {
-    if (P.installed < 5) t = `Fusíveis no painel <b>${P.installed}</b>/5<br><small>${P.carry.length ? 'carregando: ' + P.carry.length : 'leve-os ao Quadro Geral, na recepção'}</small>`;
+    if (P.installed < 5) t = `Fusíveis no painel <b>${P.installed}</b>/5<br><small>${P.carry.length ? 'carregando: ' + P.carry.length : FZ.broken ? 'fusíveis reserva no Asilo Antigo (escadaria no fundo do subsolo)' : 'leve-os ao Quadro Geral, na recepção'}</small>`;
     else t = AI.ignition ? 'Sobreviva à ignição' : 'Puxe a alavanca de ignição no painel';
   } else if (PROG.ch === 2) {
     const k = MANDATORY_TAPES.filter(n => PROG.tapes.includes(n)).length;
@@ -3582,7 +3776,7 @@ const PHONE = { ring: 0, it: null, answered: false, next: 0 };
   const g = new THREE.Group(); g.position.copy(center(24, 21)); g.position.y = 0; level.add(g);
   box(0.6, 0.75, 0.45, M.wood, 0, 0.375, 0, g);   // mesinha
   const ph = phoneModel(g); ph.g.position.y = 0.75; ph.g.rotation.y = rand(-0.3, 0.3); const hs = ph.handset;
-  props.push({ i: idx(24, 21), block: true }); rebuildBlocked();
+  props.push({ i: idx(24, 21), block: true, g }); rebuildBlocked();
   PHONE.handset = hs; PHONE.pos = new THREE.Vector3(g.position.x, 0.8, g.position.z);
   PHONE.it = { type: 'phone', pos: new THREE.Vector3(g.position.x, 0, g.position.z + 1.2), active: false }; interact.push(PHONE.it);
 }
@@ -3599,17 +3793,17 @@ const PHANTOM = new THREE.Group();
 const DEBRIS = [];
 {
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x2c4a2a, roughness: 0.15, transparent: true, opacity: 0.8 });
-  const cells = []; for (let z = 1; z < H - 1; z++) for (let x = 1; x < W - 1; x++) { const i = idx(x, z); if (blocked[i]) continue; const rg = regionAt(x, z); if (rg === 'rua' || rg === 'recepcao' || rg === 'patio') continue; cells.push([x, z, rg]); }
+  const cells = [], cellsNew = []; for (let z = 1; z < H - 1; z++) for (let x = 1; x < W - 1; x++) { const i = idx(x, z); if (blocked[i]) continue; const rg = regionAt(x, z); if (rg === 'rua' || rg === 'recepcao' || rg === 'patio') continue; (OLD_AREA(i) ? cells : cellsNew).push([x, z, rg]); }
   const nearItem = (x, z) => interact.some(it => Math.abs(Math.floor(it.pos.x / CS) - x) + Math.abs(Math.floor(it.pos.z / CS) - z) <= 1);
   let n = 0;
-  for (let k = 0; k < 400 && n < 70; k++) {
-    const [x, z, rg] = pick(cells); if (nearItem(x, z)) continue;
+  for (let k = 0; k < 1400 && n < 170; k++) {
+    const [x, z, rg] = pick(n < 70 ? cells : cellsNew); if (nearItem(x, z)) continue;
     const kind = pick(['bottle', 'bottle', 'tray', 'can']), c = center(x, z), g = new THREE.Group();
     g.position.set(c.x + rand(-.6, .6), 0, c.z + rand(-.6, .6)); g.rotation.y = rand(0, 6.3);
     if (kind === 'bottle') bottleModel(g);
     else if (kind === 'tray') { const m = box(0.45, 0.02, 0.32, M.steel, 0, 0.012, 0, g); m.rotation.z = rand(-.05, .05); for (let i = 0; i < 3; i++) { const t = box(0.12, 0.004, 0.02, M.steel, rand(-.15, .15), 0.025, rand(-.1, .1), g); t.rotation.y = rand(0, 3); } }
     else { const m = cyl(0.033, 0.033, 0.12, M.rust, 0, 0.033, 0, g, 8); m.rotation.z = Math.PI / 2; }
-    level.add(g); DEBRIS.push({ g, kind, cd: 0, vx: 0, vz: 0 }); n++;
+    level.add(g); DEBRIS.push({ g, kind, cd: 0, vx: 0, vz: 0 }); if (n >= 70) CULL.push(g); n++;
   }
 }
 
@@ -3932,6 +4126,185 @@ function updateV11(dt, time) {
   $('items').textContent = P.bottles ? `GARRAFA [Q] ${P.bottles}` : '';
 }
 
+
+/* ---------------------------------------------------------------
+   TECLADO NUMÉRICO DA DIRETORIA — a câmera vai até o painel e o código é digitado à mão
+   (teclas do teclado: 0–9, Backspace, Enter, Esc · ou clique nas teclas do painel)
+   --------------------------------------------------------------- */
+const KP = { active: false, phase: '', t: 0, digits: '', keys: [], busy: false, fromPos: new THREE.Vector3(), fromQ: new THREE.Quaternion(), toPos: new THREE.Vector3(), toQ: new THREE.Quaternion() };
+{
+  const g = new THREE.Group(); g.position.set(57 * CS - 0.025, 1.38, 7 * CS + 0.5); g.rotation.y = -Math.PI / 2; level.add(g); KP.g = g;
+  const steel = new THREE.MeshStandardMaterial({ color: 0x6f7472, roughness: 0.38, metalness: 0.85 }), dark = new THREE.MeshStandardMaterial({ color: 0x1b1d1c, roughness: 0.5, metalness: 0.4 });
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.32, 0.045), steel); housing.position.z = 0.022; g.add(housing);
+  const inner = new THREE.Mesh(new THREE.BoxGeometry(0.185, 0.295, 0.01), dark); inner.position.z = 0.047; g.add(inner);
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.006, 10), steel); sc.rotation.x = Math.PI / 2; sc.position.set(sx * 0.093, sy * 0.145, 0.047); g.add(sc); }
+  // visor LCD
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 72; KP.lcdCtx = cv.getContext('2d'); KP.lcdTex = new THREE.CanvasTexture(cv); KP.lcdTex.colorSpace = THREE.SRGBColorSpace;
+  const lcd = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.045), new THREE.MeshStandardMaterial({ map: KP.lcdTex, emissive: 0xffffff, emissiveMap: KP.lcdTex, emissiveIntensity: 0.9, roughness: 0.2 })); lcd.position.set(0, 0.105, 0.053); g.add(lcd);
+  // teclas 3×4 com legenda
+  const labels = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
+  labels.forEach((lb, i) => {
+    const t = tex(64, 52, (q, w, h) => { const gr = q.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#d9d6cc'); gr.addColorStop(1, '#a9a597'); q.fillStyle = gr; q.fillRect(0, 0, w, h); q.fillStyle = '#1a1a1a'; q.font = 'bold 32px sans-serif'; q.textAlign = 'center'; q.fillText(lb, w / 2, 38); grime(q, w, h, 2, 'rgba(60,40,20,A)', 6, 18, .35); });
+    const side = new THREE.MeshStandardMaterial({ color: 0x9d998c, roughness: 0.5 }), face = new THREE.MeshStandardMaterial({ map: t, roughness: 0.45 });
+    const k = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.036, 0.014), [side, side, side, side, face, side]);
+    const col = i % 3, row = Math.floor(i / 3); k.position.set(-0.054 + col * 0.054, 0.045 - row * 0.046, 0.058); k.userData = { label: lb, z0: 0.058, press: 0 }; g.add(k); KP.keys.push(k);
+  });
+  KP.led = new THREE.Mesh(new THREE.SphereGeometry(0.007, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff2010 })); KP.led.position.set(0.075, 0.142, 0.05); g.add(KP.led);
+  const plate = tex(256, 40, (q, w, h) => { q.fillStyle = '#2a2b2a'; q.fillRect(0, 0, w, h); q.fillStyle = '#b9b4a4'; q.font = 'bold 16px monospace'; q.textAlign = 'center'; q.fillText('ELETROMAR SEGURANÇA', w / 2, 26); });
+  const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.022), new THREE.MeshStandardMaterial({ map: plate, roughness: 0.6 })); pl.position.set(0, -0.135, 0.053); g.add(pl);
+  const cond = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, CFG.wallH - 1.55, 8), steel); cond.position.set(0.075, (CFG.wallH - 1.55) / 2 + 0.16, 0.012); g.add(cond);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+}
+function kpDraw(text, color = '#7dffa0') {
+  const c = KP.lcdCtx; c.fillStyle = '#06140b'; c.fillRect(0, 0, 256, 72); for (let y = 0; y < 72; y += 3) { c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(0, y, 256, 1); }
+  c.fillStyle = color; c.font = 'bold 34px monospace'; c.textAlign = 'center'; c.fillText(text, 128, 48); KP.lcdTex.needsUpdate = true;
+}
+function kpShowDigits() { kpDraw((KP.digits + '____').slice(0, 4).split('').join(' ')); }
+kpDraw('- - - -');
+function enterKeypad() {
+  if (KP.active || PROG.office) return;
+  KP.active = true; KP.phase = 'in'; KP.t = 0; KP.digits = ''; kpShowDigits();
+  KP.fromPos.copy(camera.position); KP.fromQ.copy(camera.quaternion);
+  KP.toPos.copy(KP.g.localToWorld(new THREE.Vector3(0, 0.0, 0.42)));
+  const m = new THREE.Matrix4().lookAt(KP.toPos, KP.g.localToWorld(new THREE.Vector3(0, 0.0, 0)), new THREE.Vector3(0, 1, 0)); KP.toQ.setFromRotationMatrix(m);
+  document.body.classList.add('keypad'); try { document.exitPointerLock(); } catch (e) { }
+  SFX.click(); msg('Digite o código no teclado ou clique nas teclas · ENTER confirma · ESC sai', 5);
+}
+function exitKeypad() { if (!KP.active || KP.phase === 'out') return; KP.phase = 'out'; KP.t = 0; }
+function kpPress(lb) {
+  if (!KP.active || KP.phase !== 'on' || KP.busy) return;
+  const k = KP.keys.find(x => x.userData.label === lb); if (k) k.userData.press = 1;
+  tone({ f: lb === '#' || lb === '*' ? 1100 : 1500 + '0123456789'.indexOf(lb) * 40, type: 'square', peak: 0.05, d: 0.07 });
+  if (lb === '*') { KP.digits = ''; kpShowDigits(); return; }
+  if (lb === '#') { kpSubmit(); return; }
+  if (KP.digits.length < 4) { KP.digits += lb; kpShowDigits(); }
+  if (KP.digits.length === 4) setTimeout(kpSubmit, 350);
+}
+function kpSubmit() {
+  if (KP.busy || !KP.active) return;
+  if (KP.digits === '1203') {
+    KP.busy = true; kpDraw('LIBERADO'); KP.led.material.color.set(0x30ff60); tone({ f: 2000, f2: 2600, type: 'square', peak: 0.07, d: 0.25 });
+    setTimeout(() => { KP.busy = false; PROG.office = true; openDoor(DOORS.office); saveProgress(); msg('1-2-0-3. A trava estala. Clique na tela para voltar a olhar em volta.', 4); setTimeout(() => radio([5]), 3200); exitKeypad(); }, 1300);
+  } else {
+    KP.busy = true; kpDraw('INVÁLIDO', '#ff5040'); tone({ f: 180, type: 'square', peak: 0.09, d: 0.4 });
+    let n = 0; const iv = setInterval(() => { KP.led.material.color.set(n++ % 2 ? 0xff2010 : 0x300000); if (n > 6) { clearInterval(iv); KP.led.material.color.set(0xff2010); KP.digits = ''; kpShowDigits(); KP.busy = false; } }, 150);
+  }
+}
+function updateKeypad(dt) {
+  KP.keys.forEach(k => { k.userData.press = Math.max(0, k.userData.press - dt * 6); k.position.z = k.userData.z0 - k.userData.press * 0.006; });
+  if (!KP.active) { if (KP.lit) { KP.lit = false; CUTL.intensity = 0; } return; }
+  KP.lit = true; CUTL.position.copy(camera.position).add(_v3.set(0, 0.15, 0)); CUTL.intensity = 0.35 * Math.min(1, KP.t * 1.5 + 0.2);   // luz suave para enxergar o painel
+  KP.t = Math.min(1, KP.t + dt / (KP.phase === 'in' ? 0.85 : 0.6)); const e = KP.t * KP.t * (3 - 2 * KP.t);
+  if (KP.phase === 'in') { camera.position.lerpVectors(KP.fromPos, KP.toPos, e); camera.quaternion.slerpQuaternions(KP.fromQ, KP.toQ, e); if (KP.t >= 1) KP.phase = 'on'; }
+  else if (KP.phase === 'on') { camera.position.copy(KP.toPos); camera.quaternion.copy(KP.toQ); }
+  else if (KP.phase === 'out') { camera.position.lerpVectors(KP.toPos, KP.fromPos, e); camera.quaternion.slerpQuaternions(KP.toQ, KP.fromQ, e); if (KP.t >= 1) { KP.active = false; KP.phase = ''; document.body.classList.remove('keypad'); } }
+}
+function kpKeyEvent(e) {
+  if (e.repeat) return;
+  const m = e.code.match(/^(Digit|Numpad)(\d)$/); if (m) { kpPress(m[2]); return; }
+  if (e.code === 'Backspace') { if (KP.phase === 'on' && !KP.busy) { KP.digits = KP.digits.slice(0, -1); kpShowDigits(); tone({ f: 900, type: 'square', peak: 0.04, d: 0.05 }); } return; }
+  if (e.code === 'Enter' || e.code === 'NumpadEnter') { kpPress('#'); return; }
+  if (e.code === 'Escape' || e.code === 'KeyE') exitKeypad();
+}
+canvas.addEventListener('mousedown', e => {
+  if (!KP.active || KP.phase !== 'on' || e.button !== 0) return;
+  const r = canvas.getBoundingClientRect(), mv = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  const rc = new THREE.Raycaster(); rc.setFromCamera(mv, camera); const hit = rc.intersectObjects(KP.keys, false)[0];
+  if (hit) kpPress(hit.object.userData.label);
+});
+
+
+/* ---------------------------------------------------------------
+   ENCAIXE DO FUSÍVEL — minigame no Quadro Geral QG-1
+   a câmera vai até a base de porcelana; 3 etapas de tempo (alinhar, empurrar, travar).
+   Errou: o fusível trinca e é perdido — há reservas no Asilo Antigo.
+   --------------------------------------------------------------- */
+const FZ = { active: false, phase: '', t: 0, stage: 0, pos: 0, dir: 1, speed: 1, zc: 0.5, zw: 0.2, busy: false, broken: 0, result: '', fall: 0, vis: null,
+  fromPos: new THREE.Vector3(), fromQ: new THREE.Quaternion(), toPos: new THREE.Vector3(), toQ: new THREE.Quaternion(), socket: new THREE.Vector3(), visTo: new THREE.Vector3(), tilt: [0, 0, 0] };
+const FZ_STAGES = [['1/3 · ALINHAR AS LÂMINAS', 0.24, 0.8], ['2/3 · EMPURRAR ATÉ O FUNDO', 0.17, 1.15], ['3/3 · TRAVAR A GARRA', 0.11, 1.6]];
+function fzPips(done) { [...$('fz_pips').children].forEach((p, i) => p.className = i < done ? 'ok' : i === done ? 'cur' : ''); }
+function fzStage() {
+  const [t, w, sp] = FZ_STAGES[FZ.stage];
+  FZ.zw = w * (OPT.hard ? 0.8 : 1); FZ.speed = sp * (OPT.hard ? 1.15 : 1);
+  FZ.zc = FZ.zw / 2 + 0.04 + Math.random() * (1 - FZ.zw - 0.08);
+  FZ.pos = Math.random() < 0.5 ? 0 : 1; FZ.dir = FZ.pos ? -1 : 1;
+  $('fz_t').textContent = t; const z = $('fz_zone'); z.style.left = ((FZ.zc - FZ.zw / 2) * 100) + '%'; z.style.width = (FZ.zw * 100) + '%';
+  fzPips(FZ.stage);
+  // fusível: torto e longe → alinhado → encostado nas garras
+  const s = FZ.socket; FZ.visTo.set(s.x, s.y, s.z + [0.24, 0.13, 0.05][FZ.stage]); FZ.tilt = [[0.25, 0.9, 0.3], [0, 0, 0], [0, 0, 0]][FZ.stage];
+}
+function startFuseGame() {
+  if (FZ.active || KP.active || !P.carry.length || P.installed >= 5 || PROG.ch !== 1) return;
+  const i = P.installed, gp = panel.group.position; FZ.socket.set(gp.x - 0.52 + 0.22 * i, 1.42, gp.z + 0.115);
+  FZ.active = true; FZ.phase = 'in'; FZ.t = 0; FZ.stage = 0; FZ.busy = false; FZ.result = '';
+  FZ.fromPos.copy(camera.position); FZ.fromQ.copy(camera.quaternion);
+  FZ.toPos.set(FZ.socket.x + 0.07, FZ.socket.y + 0.1, gp.z + 0.7);
+  const m = new THREE.Matrix4().lookAt(FZ.toPos, new THREE.Vector3(FZ.socket.x, FZ.socket.y, FZ.socket.z + 0.1), new THREE.Vector3(0, 1, 0)); FZ.toQ.setFromRotationMatrix(m);
+  FZ.vis = new THREE.Group(); fuseModel(FZ.vis, true, 0.72); FZ.vis.traverse(o => { if (o.isMesh) o.material = o.material.clone(); });
+  FZ.vis.position.set(FZ.socket.x + 0.15, FZ.socket.y - 0.12, FZ.socket.z + 0.45); FZ.vis.rotation.set(0.5, 1.6, 0.7); level.add(FZ.vis);
+  fzStage(); $('fz').classList.remove('ok', 'bad');
+  document.body.classList.add('fusegame'); SFX.click();
+  msg(FZ.broken ? 'Devagar desta vez.' : 'A base tem a garra frouxa. Encaixe no tempo certo, ou o fusível trinca.', 4);
+}
+function fzHit() {
+  if (!FZ.active || FZ.phase !== 'on' || FZ.busy) return;
+  if (Math.abs(FZ.pos - FZ.zc) <= FZ.zw / 2 + 0.012) {
+    FZ.stage++; addTrauma(0.04);
+    tone({ f: 500 + FZ.stage * 260, type: 'square', peak: 0.05, d: 0.07 }); burst({ f: 3200, q: 9, peak: 0.3, d: 0.06 });   // clique metálico da garra
+    if (FZ.stage >= 3) {
+      FZ.busy = true; FZ.visTo.copy(FZ.socket); FZ.tilt = [0, 0, 0]; $('fz_t').textContent = 'TRAVADO'; fzPips(3); $('fz').classList.add('ok');
+      setTimeout(() => { if (FZ.vis) { level.remove(FZ.vis); FZ.vis = null; } installOne(); setTimeout(fzExit, 1000); }, 450);
+    } else fzStage();
+  } else fzBreak();
+}
+function fzBreak() {
+  FZ.busy = true; FZ.result = 'broke'; FZ.fall = 0; FZ.broken++;
+  panel.spark(P.installed); addTrauma(0.3);
+  burst({ f: 5200, type: 'highpass', peak: 0.55, d: 0.22 }); burst({ f: 1700, q: 7, peak: 0.4, d: 0.1 }); tone({ f: 55, type: 'square', peak: 0.2, d: 0.35 });
+  setTimeout(() => burst({ f: 2600, q: 12, peak: 0.25, d: 0.08 }), 520);   // porcelana batendo no chão
+  if (FZ.vis) FZ.vis.traverse(o => { if (o.isMesh && o.material.color) o.material.color.multiplyScalar(0.3); });
+  $('fz').classList.add('bad'); $('fz_t').textContent = 'O FUSÍVEL TRINCOU';
+  const f = P.carry.shift(); if (f) f.broken = true; updateCarried(); emitNoise(panel.pos, CFG.noise.install, 2);
+  ensureFuses();
+  setTimeout(() => {
+    fzExit();
+    msg(P.carry.length ? `O fusível trincou na base. Ainda tem ${P.carry.length} na mão: tente de novo, com calma.` : 'O fusível trincou na base. Procure outro: tem fusíveis reserva no Asilo Antigo, descendo a escadaria no fundo do subsolo.', 7);
+  }, 1400);
+}
+function fzExit() {
+  if (!FZ.active || FZ.phase === 'out') return;
+  FZ.phase = 'out'; FZ.t = 0; FZ.busy = true; FZ.result = ''; $('fz').style.display = 'none';
+  if (FZ.vis) { level.remove(FZ.vis); FZ.vis = null; }
+}
+function updateFuseGame(dt) {
+  if (!FZ.active) return;
+  FZ.t = Math.min(1, FZ.t + dt / (FZ.phase === 'in' ? 0.8 : 0.6)); const e = FZ.t * FZ.t * (3 - 2 * FZ.t);
+  if (FZ.phase === 'in') { camera.position.lerpVectors(FZ.fromPos, FZ.toPos, e); camera.quaternion.slerpQuaternions(FZ.fromQ, FZ.toQ, e); if (FZ.t >= 1) { FZ.phase = 'on'; $('fz').style.display = 'block'; } }
+  else if (FZ.phase === 'on') { camera.position.copy(FZ.toPos); camera.quaternion.copy(FZ.toQ); }
+  else if (FZ.phase === 'out') { camera.position.lerpVectors(FZ.toPos, FZ.fromPos, e); camera.quaternion.slerpQuaternions(FZ.toQ, FZ.fromQ, e); if (FZ.t >= 1) { FZ.active = false; FZ.phase = ''; document.body.classList.remove('fusegame'); } }
+  if (FZ.phase === 'on' && !FZ.busy) {
+    FZ.pos += FZ.dir * FZ.speed * dt;
+    if (FZ.pos > 1) { FZ.pos = 2 - FZ.pos; FZ.dir = -1; } if (FZ.pos < 0) { FZ.pos = -FZ.pos; FZ.dir = 1; }
+    $('fz_mk').style.left = (FZ.pos * 100) + '%';
+    if (Math.random() < dt * 3) burst({ f: 4200, type: 'highpass', peak: 0.03, d: 0.03 });   // zumbido do quadro
+  }
+  const v = FZ.vis; if (!v) return;
+  if (FZ.result === 'broke') {   // trinca, gira e cai no chão
+    FZ.fall += dt * 9; v.position.y = Math.max(0.06, v.position.y - FZ.fall * dt); v.position.z += dt * 0.25;
+    if (v.position.y > 0.06) { v.rotation.z += dt * 5; v.rotation.x += dt * 2; }
+    return;
+  }
+  const k = Math.min(1, dt * 9); v.position.lerp(FZ.visTo, k);
+  v.rotation.x = lerp(v.rotation.x, FZ.tilt[0], k); v.rotation.y = lerp(v.rotation.y, FZ.tilt[1], k); v.rotation.z = lerp(v.rotation.z, FZ.tilt[2], k);
+  if (FZ.phase === 'on' && !FZ.busy && FZ.stage === 0) v.position.x += Math.sin(performance.now() / 180) * 0.0015;   // mão tremendo
+}
+function fzKeyEvent(e) {
+  if (e.repeat) return;
+  if (e.code === 'Space' || e.code === 'KeyE' || e.code === 'Enter') fzHit();
+  else if (e.code === 'Escape') { fzExit(); msg('Você tira o fusível da base. Ainda está inteiro.', 2.5); }
+}
+canvas.addEventListener('mousedown', e => { if (FZ.active && e.button === 0) fzHit(); });
+
 /* ---------------------------------------------------------------
    UI
    --------------------------------------------------------------- */
@@ -3941,8 +4314,8 @@ let zoneT = 0;
 function silenceAmbience(sec) { if (!A.ctx) return; const t = A.ctx.currentTime; A.ambG.gain.cancelScheduledValues(t); A.ambG.gain.setValueAtTime(0.02, t); A.ambG.gain.linearRampToValueAtTime(0.22, t + sec + 1); }
 function showMap(on) {
   $('map').style.display = on ? 'flex' : 'none'; if (!on) return;
-  const c = $('mapc'), g = c.getContext('2d'), s = 10; g.fillStyle = '#0b0f0e'; g.fillRect(0, 0, c.width, c.height);
-  const col = { pacientes: '#3b2b2b', enfermaria: '#2a3b33', admin: '#3a3726', corredor: '#3b1d1d', necroterio: '#22303b', recepcao: '#2b3a44', autopsia: '#33363a', subsolo: '#2a2420', rua: '#3a2c1c', leste: '#3b1d1d', privacao: '#241f2a', diretoria: '#3a2f22', gravacao: '#2c2a24', capela: '#3a2a1a', fototerapia: '#26323a', crematorio: '#3a2018', vigia: '#2a2a22', galerias: '#2a2420', ossario: '#33302a', reservatorio: '#1c2a2a', quarto: '#3a2a22', patio: '#2a3428' };
+  const c = $('mapc'), g = c.getContext('2d'), s = Math.max(4, Math.floor(Math.min(innerWidth * 0.95 / W, innerHeight * 0.9 / H))); c.width = W * s; c.height = H * s; g.fillStyle = '#0b0f0e'; g.fillRect(0, 0, c.width, c.height);
+  const col = { pavnovo: '#2e2a26', asilo: '#2b3328', escada: '#2a2420', pacientes: '#3b2b2b', enfermaria: '#2a3b33', admin: '#3a3726', corredor: '#3b1d1d', necroterio: '#22303b', recepcao: '#2b3a44', autopsia: '#33363a', subsolo: '#2a2420', rua: '#3a2c1c', leste: '#3b1d1d', privacao: '#241f2a', diretoria: '#3a2f22', gravacao: '#2c2a24', capela: '#3a2a1a', fototerapia: '#26323a', crematorio: '#3a2018', vigia: '#2a2a22', galerias: '#2a2420', ossario: '#33302a', reservatorio: '#1c2a2a', quarto: '#3a2a22', patio: '#2a3428' };
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
     const v = grid[idx(x, z)]; if (v === '#') continue; const rg = regionAt(x, z); if (rg === 'vigia' && !ACH.has('osmar') && P.region !== 'vigia') continue;
     if (PROG.ch < (REGION_CH[rg] || 1)) { if (PROG.ch + 1 >= (REGION_CH[rg] || 1)) { g.fillStyle = '#141414'; g.fillRect(x * s, z * s, s, s); } continue; }   // área do próximo capítulo: só a silhueta
@@ -3953,6 +4326,9 @@ function showMap(on) {
   if (PROG.ch >= 2) [['CÂMARAS DE PRIVAÇÃO', 44.2, 8.9], ['DIRETORIA', 58.6, 4.5], ['GRAVAÇÃO', 58.6, 10.6], ['PAVILHÃO LESTE', 49, 14.3]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
   else { g.fillStyle = '#556'; g.fillText('PAVILHÃO LESTE — INTERDITADO', 46 * s, 9 * s); }
   if (PROG.ch >= 3) [['CAPELA', 46.5, 19.5], ['FOTOTERAPIA', 57, 18.6], ['CREMATÓRIO', 48, 30]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
+  g.fillStyle = '#9ab'; [['ASILO ANTIGO — 1931', 52, 63.4], ['ESCADARIA', 4.3, 46]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
+  if (PROG.ch >= 2) [['PAVILHÃO NOVO (OBRA)', 86, 14.4], ['PAVILHÃO NOVO', 90, 36.4]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
+  if (PROG.ch === 1) { g.fillStyle = '#f0b35a'; FUSES.forEach(f => { if (f.active && f.n > 5 && FZ.broken) { g.fillRect(f.pos.x / CS * s - 2, f.pos.z / CS * s - 2, 5, 5); } }); g.fillStyle = '#9ab'; }
   if (PROG.ch >= 4) [['GALERIAS', 31, 36.8], ['OSSÁRIO', 16.5, 40.2], ['RESERVATÓRIO', 33, 39.4], ['QUARTO DA CELESTE', 55.6, 44.2], ['PÁTIO INTERNO', 26.5, 47.2]].forEach(([t, x, z]) => g.fillText(t, x * s, z * s));
   if (PROG.ch === 3 && !PROG.burned) { g.fillStyle = '#9fd0ff'; g.fillRect(63.6 * s, 19.6 * s, 8, 8); g.fillText(`CONSOLE ${PROG.lamps.length}/3`, 58.5 * s, 22.3 * s); }
   g.fillStyle = '#f0b35a'; g.fillRect(17.6 * s, 15.6 * s, 8, 8); g.fillText(PROG.ch >= 4 ? 'QG-1 QUEIMADO' : PROG.ch >= 2 ? 'QG-1 ENERGIZADO' : `PAINEL ${P.installed}/5`, 19 * s, 17 * s);
@@ -4010,7 +4386,7 @@ function renderFrame(time, dt = 0.016) {
   const tgt = (fl.on && fl.battery > 0 && !P.hidden) ? 2.7 : 2.7 + 1.1 * (1 - lightAt(P.pos));
   EXPO = lerp(EXPO, tgt * OPT.bright / 100, Math.min(1, dt * (tgt > EXPO ? 0.35 : 2.5)));
   renderer.setRenderTarget(rtMain); renderer.render(scene, camera);
-  if (playing && !P.dead && !P.won && MODE !== 'cut' && TORCH.stowK < 0.98) {
+  if (playing && !P.dead && !P.won && MODE !== 'cut' && !KP.active && !FZ.active && TORCH.stowK < 0.98) {
     vmRoot.matrix.copy(camera.matrixWorld); vmRoot.updateMatrixWorld(true); updateViewmodelLight(dt);
     renderer.autoClear = false; renderer.clearDepth(); renderer.render(vmScene, camera); renderer.autoClear = true;
   }
@@ -4029,16 +4405,32 @@ function renderFrame(time, dt = 0.016) {
 /* ---------------------------------------------------------------
    LOOP PRINCIPAL
    --------------------------------------------------------------- */
+// colisão do jogador: paredes e portas pela grade; móveis pelo tamanho real de cada um
+// (antes cada móvel bloqueava a célula inteira de 2×2 m e criava paredes invisíveis no meio dos corredores)
+let PBOX = null;
+function propBoxes() {
+  if (PBOX) return PBOX; PBOX = []; PBOX.cellOnly = new Set(); const bx = new THREE.Box3();
+  for (const p of props) {
+    if (!p.block) continue;
+    if (!p.g) { PBOX.cellOnly.add(p.i); continue; }   // sem modelo (ex.: caldeira): continua bloqueando a célula
+    p.g.updateMatrixWorld(true); bx.setFromObject(p.g);
+    if (bx.max.y > 0.25) PBOX.push([bx.min.x - 0.03, bx.min.z - 0.03, bx.max.x + 0.03, bx.max.z + 0.03]);
+  }
+  return PBOX;
+}
 function collide(nx, nz) {
-  const r = CFG.player.radius;
+  const r = CFG.player.radius, B = propBoxes();
   for (const [ox, oz] of [[r, r], [r, -r], [-r, r], [-r, -r], [r, 0], [-r, 0], [0, r], [0, -r]]) {
     const x = Math.floor((nx + ox) / CS), z = Math.floor((nz + oz) / CS);
-    if (!inb(x, z) || blocked[idx(x, z)]) return true;
+    if (!inb(x, z)) return true;
+    const ch = grid[idx(x, z)]; if (ch === '#' || ch === 'X' || B.cellOnly.has(idx(x, z))) return true;
   }
+  for (const b of B) { const cx = clamp(nx, b[0], b[2]), cz = clamp(nz, b[1], b[3]), dx = nx - cx, dz = nz - cz; if (dx * dx + dz * dz < r * r) return true; }
   return false;
 }
 function updatePlayer(dt) {
   if (P.dead) return;
+  if (KP.active || FZ.active) { keys.KeyW = keys.KeyA = keys.KeyS = keys.KeyD = false; return; }   // no teclado numérico a câmera é da animação
   const fwd = new THREE.Vector3(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)), right = new THREE.Vector3(-fwd.z, 0, fwd.x);
   if (P.hidden) {
     P.hideT += dt;
@@ -4099,11 +4491,7 @@ function updatePlayer(dt) {
   if (rg !== P.region) { P.region = rg; $('zone').textContent = REGION_NAME[rg]; $('zone').style.opacity = 0.8; zoneT = 3; }
   // instalar (segurar E)
   const it = focusItem;
-  if (eHeld && it && it.type === 'panel' && P.carry.length && P.installed < 5) {
-    installT += dt; $('prog').style.display = 'block'; $('prog').firstChild.style.width = (installT / 3 * 100) + '%';
-    if (Math.random() < dt * 6) burst({ f: 4000, type: 'highpass', peak: 0.1, d: 0.04 });
-    if (installT >= 3) { installT = 0; installOne(); }
-  } else if (eHeld && it && it.type === 'door' && it.door.key === 'patio' && PROG.crank && !PROG.gateOpen) {
+  if (eHeld && it && it.type === 'door' && it.door.key === 'patio' && PROG.crank && !PROG.gateOpen) {
     installT += dt; $('prog').style.display = 'block'; $('prog').firstChild.style.width = (installT / 5 * 100) + '%';
     if (Math.random() < dt * 5) { burst({ f: 700, q: 4, peak: 0.12, d: 0.12 }); emitNoise(P.pos, 12, 2); }
     if (installT >= 5) { installT = 0; startDawnRun(); }
@@ -4293,7 +4681,7 @@ function frame(now) {
 }
 function step(dt, time) {
   focusItem = findInteract();
-  $('prompt').textContent = promptFor(focusItem);
+  $('prompt').textContent = KP.active || FZ.active ? '' : promptFor(focusItem);
   updatePlayer(dt);
   updateFlashlight(dt, time);
   AI.update(dt);
@@ -4352,6 +4740,9 @@ function step(dt, time) {
   panel.flash.intensity = Math.max(0, panel.flash.intensity - dt * 25) * (Math.random() < 0.3 ? 0.4 : 1);
   // brilho dos itens
   for (const it of interact) if (it.glint && it.active) it.glint.material.opacity = 0.25 + Math.sin(time * 3 + it.pos.x) * 0.15;
+  updateKeypad(dt);
+  updateFuseGame(dt);
+  updateCull(dt);
   updateDanger();
   updateAudio(dt, time);
   updateTerror(dt, time);
@@ -4364,7 +4755,7 @@ function step(dt, time) {
   P.noiseLevel = Math.max(0, P.noiseLevel - dt);
 }
 requestAnimationFrame(frame);
-window.__FORMOL = { A, get paused() { return paused; }, get playing() { return playing; }, pauseGame: () => pauseGame(), quickStart: () => { audioInit(); decodeAssets(); $('splash').style.display = 'none'; $('menu').style.display = 'none'; startGame(); }, get MODE() { return MODE; }, CINE, TORCH, hand, CAM, cycleShake, AI, P, fl, CFG, scene, camera, renderer, LIGHTS, lightGrid, interact, sim: (sec) => { let t = performance.now() / 1000; for (let k = 0; k < sec * 30; k++) { if (P.dead || P.won) break; step(1 / 30, t += 1 / 30); } }, setPaused: v => { paused = v; }, startPlaying: () => { playing = true; stats.t0 = performance.now(); }, killPlayer, respawn, installOne, startIgnition, computeLightGrid, PROG, UI, closeModal, DOORS, TAPES, LAMPS, CARD, CONSOLE, FOTO, FUSES, pressInteract, findInteract, regionAt, installLamp, showMap, get blocked() { return blocked; }, W, H, DAWN, CRANK, STREET, playTape, stopTape, TP, sunrise, startDawnRun, playChapter, refreshChapters, openTapeList, CELESTE, SUN, MANDATORY_TAPES, applyLights, THROWN, throwItem, cutscene, CUTS, ACH, EXTRAS, STATS, MUS, setMusic, PHOTOS, DRAWER, PHONE, DEBRIS, PHANTOM, SCARE, answerPhone, stats, OPT, get FEAR() { return FEAR; }, set FEAR(v) { FEAR = v; } };
+window.__FORMOL = { A, get paused() { return paused; }, get playing() { return playing; }, pauseGame: () => pauseGame(), quickStart: () => { audioInit(); decodeAssets(); $('splash').style.display = 'none'; $('menu').style.display = 'none'; startGame(); }, get MODE() { return MODE; }, CINE, TORCH, hand, CAM, cycleShake, AI, P, fl, CFG, scene, camera, renderer, LIGHTS, lightGrid, interact, sim: (sec) => { let t = performance.now() / 1000; for (let k = 0; k < sec * 30; k++) { if (P.dead || P.won) break; step(1 / 30, t += 1 / 30); } }, setPaused: v => { paused = v; }, startPlaying: () => { playing = true; stats.t0 = performance.now(); }, killPlayer, respawn, installOne, startIgnition, grid, FZ, startFuseGame, fzHit, GEN_ROOMS, CULL, computeLightGrid, PROG, UI, closeModal, DOORS, TAPES, LAMPS, CARD, CONSOLE, FOTO, FUSES, pressInteract, findInteract, regionAt, installLamp, showMap, get blocked() { return blocked; }, W, H, DAWN, CRANK, STREET, playTape, stopTape, TP, sunrise, startDawnRun, playChapter, refreshChapters, openTapeList, CELESTE, SUN, MANDATORY_TAPES, applyLights, THROWN, throwItem, cutscene, CUTS, ACH, EXTRAS, STATS, MUS, setMusic, PHOTOS, DRAWER, PHONE, DEBRIS, PHANTOM, SCARE, answerPhone, stats, OPT, get FEAR() { return FEAR; }, set FEAR(v) { FEAR = v; } };
 })();
 </script>
 </body>

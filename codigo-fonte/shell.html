@@ -71,7 +71,20 @@
   #prog>i{display:block;height:100%;width:0;background:#f0b35a}
   #msg{position:fixed;left:50%;top:18%;transform:translateX(-50%);font-size:17px;letter-spacing:2px;text-align:center;text-shadow:0 0 8px #000;opacity:0;transition:opacity .6s;max-width:80vw}
   #zone{position:fixed;left:22px;top:18px;font-size:12px;letter-spacing:4px;opacity:0;transition:opacity 1s;text-transform:uppercase}
-  #cross{position:fixed;left:50%;top:50%;width:3px;height:3px;margin:-1px;background:rgba(255,255,255,.35);border-radius:50%}
+  #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;background:#fff;opacity:.85;border-radius:50%;box-shadow:0 0 3px rgba(0,0,0,.9);pointer-events:none;z-index:5}
+  body.keypad #cross,body.keypad #prompt,body.keypad #hud,body.keypad #obj,body.keypad #zone,body.keypad #walk{display:none}
+  body.keypad #gl{cursor:pointer}
+  body.fusegame #cross,body.fusegame #prompt,body.fusegame #hud,body.fusegame #obj,body.fusegame #zone,body.fusegame #walk{display:none}
+  #fz{position:fixed;left:50%;bottom:15%;transform:translateX(-50%);width:min(540px,86vw);display:none;text-align:center;font-family:monospace;color:#e8dcc0;text-shadow:0 0 6px #000;pointer-events:none;z-index:6}
+  #fz_t{font-size:15px;letter-spacing:3px;margin-bottom:10px}
+  #fz_bar{position:relative;height:18px;background:rgba(8,8,8,.8);border:1px solid rgba(232,220,192,.5);box-shadow:0 0 14px rgba(0,0,0,.9)}
+  #fz_zone{position:absolute;top:0;bottom:0;background:rgba(80,255,120,.3);border-left:2px solid #6dff8a;border-right:2px solid #6dff8a}
+  #fz_mk{position:absolute;top:-7px;bottom:-7px;width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 8px #ffd27a}
+  #fz_pips{margin-top:12px}#fz_pips i{display:inline-block;width:10px;height:10px;margin:0 6px;border:1px solid #e8dcc0;border-radius:50%}
+  #fz_pips i.ok{background:#6dff8a;border-color:#6dff8a}#fz_pips i.cur{background:rgba(232,220,192,.55)}
+  #fz_h{margin-top:9px;font-size:11px;opacity:.7;letter-spacing:1px}
+  #fz.bad #fz_bar{border-color:#ff4030;animation:fzsh .3s}#fz.bad #fz_t{color:#ff6a50}#fz.ok #fz_t{color:#7dffa0}
+  @keyframes fzsh{0%,100%{transform:translateX(0)}25%{transform:translateX(-9px)}75%{transform:translateX(9px)}}
   #map{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82)}
   #map canvas{border:1px solid #445;image-rendering:pixelated}
   .screen{position:fixed;inset:0;overflow-y:auto;padding:20px 0;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#0d1513 0%,#000 75%);text-align:center;z-index:10}
@@ -147,6 +160,7 @@
 <div id="msg"></div>
 <div id="prompt"></div>
 <div id="prog"><i></i></div>
+<div id="fz"><div id="fz_t"></div><div id="fz_bar"><div id="fz_zone"></div><div id="fz_mk"></div></div><div id="fz_pips"><i></i><i></i><i></i></div><div id="fz_h">ESPAÇO · E · CLIQUE quando o ponteiro estiver na faixa verde — ESC solta o fusível</div></div>
 <div id="hud">
   <div>BATERIA <span id="batt_t">100%</span></div><div class="bar" id="batt"><i></i></div>
   <div>FÔLEGO</div><div class="bar" id="stam"><i></i></div>

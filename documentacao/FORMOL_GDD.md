@@ -34,7 +34,8 @@ A história completa (personagens, linha do tempo, fitas, falas) está em `LORE.
 | --- | --- | --- |
 | Mover / correr / agachar | WASD / Shift / C | Correr gasta fôlego e faz barulho (14 m) |
 | Lanterna / foco | F / botão direito | O foco gasta mais bateria e queima o rosto dele |
-| Interagir / ler / esconder | E | Segurar E: fusível (3 s), lâmpada (2 s), manivela do portão (5 s) |
+| Interagir / ler / esconder | E | Segurar E: lâmpada (2 s), manivela do portão (5 s) |
+| Encaixar fusível | E no Quadro Geral → Espaço/E/clique | Minigame: 3 etapas de tempo (faixa verde 24% → 17% → 11%, ponteiro cada vez mais rápido; 20% menor no Pesadelo). Erro = fusível trinca e é perdido; 6 reservas no Asilo Antigo, e mais um aparece se faltar |
 | Sinalizador | G | Luz vermelha por 16 s; ele não chega perto e foge se estiver a menos de 6 m |
 | Garrafa | Q | Quebra onde cai e o atrai para lá (ruído de 18 m) |
 | Parar a fita | T | As fitas tocam no walkman enquanto você anda |

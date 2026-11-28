@@ -107,9 +107,12 @@ Tocam no walkman do eletricista enquanto ele anda, com legenda. Ficam guardadas 
 
 Áudios em audio/altofalante/radio0–16.mp3. Falas 0–3: fim do cap. I. Fala 4: entrada no pavilhão. Fala 5: escritório aberto. Fala 9: início do cap. III. Fala 6: 3 lâmpadas no console. Falas 7, 10 e 11: depois da descarga. Fala 12: primeira descida às galerias. Fala 13: depois da fita 7. Fala 14: portão aberto. Falas 15, 16 e 8: ao vivo, no pátio, ao amanhecer.
 
-## Mapa (grade de 66 × 50 células de 2 m)
+## Mapa (grade de 130 × 76 células de 2 m — triplicado na versão 1.3)
 
 - **Cap. I:** prédio principal (x 0–43, z 0–32).
 - **Cap. II:** Pavilhão Leste, ala norte (x 44–65, z 0–14).
 - **Cap. III:** Capela, Fototerapia e Crematório (x 44–65, z 15–32).
 - **Cap. IV:** Galerias, Ossário, Reservatório, Quarto da Celeste (z 33–43) e Pátio Interno (z 44–48).
+- **Asilo Antigo (1931), desde o cap. I:** o prédio original do São Lázaro, desativado em 1979, sob o pátio (z 50–75). Desce-se pela escadaria no fundo do subsolo (x 2–3). Dois corredores, enfermarias, dormitórios e o almoxarifado onde ficaram os 6 fusíveis reserva do QG-1. O Osmar descia lá para buscar fusível.
+- **Pavilhão Novo, desde o cap. II:** ampliação do Programa Noite Longa iniciada pelo Dr. Varela em 08/1983 e embargada em 02/1984 (x 66–129). Quarenta câmaras planejadas, nenhuma terminada. A Celeste riscou a planta: "Para quantos mais, Antônio?"
+- As salas das duas alas são geradas por algoritmo com semente fixa: o mapa é sempre o mesmo. A mobília é sorteada a cada partida.

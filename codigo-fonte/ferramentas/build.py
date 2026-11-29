@@ -27,8 +27,17 @@ if os.path.isdir(d_mod):
     for f in sorted(os.listdir(d_mod)):
         if f.endswith('.glb'):
             glb[f[:-4].lower()] = base64.b64encode(open(os.path.join(d_mod, f), 'rb').read()).decode()
+tex = {}
+d_arv = os.path.join(root, 'imagens', 'arvores')
+arv = '{}'
+if os.path.isdir(d_arv):
+    for f in sorted(os.listdir(d_arv)):
+        if f.endswith('.webp'):
+            tex[f[:-5]] = 'data:image/webp;base64,' + base64.b64encode(open(os.path.join(d_arv, f), 'rb').read()).decode()
+    if os.path.isfile(os.path.join(d_arv, 'arvores.json')):
+        arv = open(os.path.join(d_arv, 'arvores.json'), encoding='utf-8').read().strip()
 out = (shell.replace('<script>/*THREE*/</script>', '<script>' + three + '</script>')
-            .replace('<script>/*AUDIO*/</script>', '<script>window.FORMOL_AUDIO=' + json.dumps(aud) + ';window.FORMOL_IMG=' + json.dumps(img) + ';window.FORMOL_GLB=' + json.dumps(glb) + ';</script>')
+            .replace('<script>/*AUDIO*/</script>', '<script>window.FORMOL_AUDIO=' + json.dumps(aud) + ';window.FORMOL_IMG=' + json.dumps(img) + ';window.FORMOL_GLB=' + json.dumps(glb) + ';window.FORMOL_TEX=' + json.dumps(tex) + ';window.FORMOL_ARV=' + arv + ';</script>')
             .replace('<script>/*GAME*/</script>', '<script>' + game + '</script>'))
 open(os.path.join(root, 'index.html'), 'w', encoding='utf-8').write(out)
 print('ok:', len(aud), 'áudios e', len(img), 'fotos embutidos → index.html')

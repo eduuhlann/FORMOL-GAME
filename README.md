@@ -133,7 +133,8 @@ Os testes usam o Chrome instalado. As capturas ficam em `testes/capturas/`, que 
 
 ## Créditos
 
-- Carro do prólogo: "Volvo 240 styled sedan car", de Libau Media ([Sketchfab](https://sketchfab.com/3d-models/volvo-240-styled-sedan-car-downloadable-66697669831b47cea7874fc8c4544e74)), licença [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Orientação, escala, vidros e luzes adaptados. Arquivo em `modelos/Carro.glb` (detalhes em `modelos/CREDITOS.txt`).
+- Carro do prólogo: "Executive Sedan", de vinish.dev ([vinish.dev/free-3d-models](https://vinish.dev/free-3d-models/)), licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Arquivo em `modelos/Carro.glb` (detalhes em `modelos/CREDITOS.txt`).
+- Floresta do prólogo: árvores "Fir Tree 01", "Pine Tree 01" e "Fir Sapling Medium" e a samambaia "Fern 02", do [Poly Haven](https://polyhaven.com/models) (CC0). As árvores (milhões de triângulos cada) viram impostores de 16 vistas com `codigo-fonte/ferramentas/impostores.js` (atlas em `imagens/arvores/`); a samambaia é empacotada por `codigo-fonte/ferramentas/samambaia.js`.
 - GLTFLoader do Three.js r158 (MIT), em `codigo-fonte/vendor/GLTFLoader.js`.
 
 - **Direção, design, código, arte procedural e som:** eduuhlann.

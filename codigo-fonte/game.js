@@ -2924,7 +2924,56 @@ const ESTRADA = { g: new THREE.Group(), ativa: false, t: 0, u: 0, vel: 0, chegou
     const m = new THREE.Mesh(ge, mat); m.receiveShadow = true; g.add(m); return m;
   };
   const L = 7.4;
-  fita(L, 0, 0.03, new THREE.MeshStandardMaterial({ map: asfalto, roughnessMap: rugo, roughness: 0.5, metalness: 0.05, envMap: E.env, envMapIntensity: 0.7 }), 12);
+  // poças: reflexo planar de verdade (a cena espelhada no plano da pista), máscara de poças nas bordas e nas trilhas dos pneus,
+  // anéis das gotas caindo na água; fora das poças o asfalto molhado espalha o reflexo em riscos (os "fios" de luz da pista molhada)
+  E.reflRT = new THREE.WebGLRenderTarget(256, 256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  E.reflCam = new THREE.PerspectiveCamera(); E.reflMat = new THREE.Matrix4();
+  E.pocaU = { tRefl: { value: E.reflRT.texture }, uReflMat: { value: E.reflMat }, uTempo: { value: 0 }, uPoca: { value: 1 } };
+  const matAsf = new THREE.MeshStandardMaterial({ map: asfalto, roughnessMap: rugo, roughness: 0.5, metalness: 0.05, envMap: E.env, envMapIntensity: 0.7 });
+  matAsf.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, E.pocaU);
+    sh.vertexShader = 'uniform mat4 uReflMat; varying vec4 vRefl; varying vec3 vMundo;\n' + sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n  vec4 wpP = modelMatrix * vec4(transformed, 1.0); vMundo = wpP.xyz; vRefl = uReflMat * wpP;');
+    sh.fragmentShader = `uniform sampler2D tRefl; uniform float uTempo, uPoca; varying vec4 vRefl; varying vec3 vMundo;
+float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+vec2 h22(vec2 p) { float a = h21(p); return vec2(a, h21(p + a * 17.0)); }
+float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+vec2 gotas(vec2 p, float t) {   // anéis concêntricos das gotas: cada célula tem uma gota com fase própria
+  vec2 acc = vec2(0.0);
+  for (int L = 0; L < 2; L++) {
+    float esc = L == 0 ? 2.4 : 3.9; vec2 q = p * esc + float(L) * 13.7, c = floor(q);
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+      vec2 cc = c + vec2(float(i), float(j)), h = h22(cc);
+      float vida = fract(t * (0.8 + h.y * 0.7) + h.x * 7.31);
+      vec2 d = q - (cc + 0.2 + h * 0.6); float r = length(d), w = r - vida * 0.9;
+      acc += d / max(r, 1e-3) * sin(w * 46.0) * exp(-w * w * 220.0) * (1.0 - vida) * (1.0 - vida);
+    }
+  }
+  return acc;
+}
+` + sh.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  float faixa = vMapUv.x, borda = smoothstep(0.14, 0.0, min(faixa, 1.0 - faixa)), ab = abs(faixa - 0.5);
+  float trilhas = exp(-pow((ab - 0.15) / 0.035, 2.0)) + exp(-pow((ab - 0.35) / 0.035, 2.0));
+  float nP = fbm(vMundo.xz * 0.21) * 0.78 + fbm(vMundo.xz * 1.1 + 4.0) * 0.22 + borda * 0.13 + trilhas * 0.06;
+  float poca = smoothstep(0.55, 0.565, nP) * uPoca, umido = smoothstep(0.44, 0.55, nP) * uPoca;
+  diffuseColor.rgb *= mix(0.6, 0.38, umido); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.3, poca);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  roughnessFactor = mix(roughnessFactor * mix(0.55, 0.3, umido), 0.02, poca);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  vec2 rp = poca > 0.01 ? gotas(vMundo.xz, uTempo) : vec2(0.0);
+  vec3 nAgua = normalize((viewMatrix * vec4(normalize(vec3(-rp.x * 0.22, 1.0, -rp.y * 0.22)), 0.0)).xyz);
+  normal = normalize(mix(normal, nAgua, poca));`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+  {
+    vec2 ruv = vRefl.xy / vRefl.w;
+    vec3 vd = normalize(cameraPosition - vMundo); float fr = 0.02 + 0.98 * pow(1.0 - clamp(vd.y, 0.0, 1.0), 5.0);
+    vec3 nit = textureLod(tRefl, ruv + rp * 0.012, 0.0).rgb;
+    vec3 ris = vec3(0.0); for (int k = -6; k <= 6; k++) ris += textureLod(tRefl, ruv + vec2(0.0, float(k) * 0.016), 3.0).rgb * (1.0 - abs(float(k)) / 7.0); ris /= 7.0;
+    gl_FragColor.rgb += mix(ris * mix(0.35, 0.8, umido), nit * 0.95, poca) * mix(0.14, 1.0, fr) * uPoca;
+  }`);
+  };
+  E.asfalto = fita(L, 0, 0.03, matAsf, 12);
   const cascalho = tex(256, 256, (c, w, h) => { c.fillStyle = '#2b2722'; c.fillRect(0, 0, w, h); for (let i = 0; i < 2500; i++) { const v = rand(20, 80) | 0; c.fillStyle = `rgb(${v},${v - 4},${v - 8})`; c.fillRect(rand(0, w), rand(0, h), rand(1, 3), rand(1, 3)); } }, 1, 1);
   for (const s of [-1, 1]) fita(1.7, s * (L / 2 + 0.85), 0.02, new THREE.MeshStandardMaterial({ map: cascalho, roughness: 0.75, envMap: E.env, envMapIntensity: 0.25 }), 2.5);
   const grama = tex(512, 512, (c, w, h) => { c.fillStyle = '#0d120c'; c.fillRect(0, 0, w, h); grime(c, w, h, 160, 'rgba(22,32,18,A)', 10, 60, .6); grime(c, w, h, 60, 'rgba(34,28,18,A)', 10, 50, .5); for (let i = 0; i < 6000; i++) { c.strokeStyle = `rgba(${rand(20, 50) | 0},${rand(40, 70) | 0},${rand(20, 40) | 0},.6)`; c.beginPath(); const x = rand(0, w), y = rand(0, h); c.moveTo(x, y); c.lineTo(x + rand(-2, 2), y - rand(3, 8)); c.stroke(); } }, 90, 150);
@@ -2961,32 +3010,101 @@ const ESTRADA = { g: new THREE.Group(), ativa: false, t: 0, u: 0, vel: 0, chegou
   placa(0.3, 1, (c, w, h) => { c.fillStyle = '#000'; c.fillRect(0, 0, w, h); c.save(); c.translate(w / 2, h / 2); c.rotate(Math.PI / 4); c.fillStyle = '#e8b81c'; c.fillRect(-55, -55, 110, 110); c.restore(); c.strokeStyle = '#111'; c.lineWidth = 10; c.beginPath(); c.moveTo(w / 2 - 15, h / 2 + 35); c.lineTo(w / 2 - 15, h / 2); c.quadraticCurveTo(w / 2 - 15, h / 2 - 25, w / 2 + 15, h / 2 - 25); c.stroke(); }, 1.1, 1.1);
   placa(0.62, -1, (c, w, h) => { c.fillStyle = '#0d5a32'; c.fillRect(0, 0, w, h); c.strokeStyle = '#e8e8e0'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16); c.fillStyle = '#eeeee6'; c.font = 'bold 22px sans-serif'; c.textAlign = 'center'; c.fillText('INST. SÃO LÁZARO', w / 2, 66); c.font = 'bold 34px sans-serif'; c.fillText('1 km', w / 2, 116); });
 
-  /* --- mata: copas largas (vários volumes), pinheiros e arbustos, com variação de cor --- */
-  const tronco = new THREE.MeshStandardMaterial({ color: 0x1c1611, roughness: 1 });
-  const folha = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
-  const copaLarga = mesclar([deformar(new THREE.SphereGeometry(2.4, 18, 13), 0.12).translate(0, 0, 0), deformar(new THREE.SphereGeometry(1.9, 11, 8), 0.14).translate(1.6, -0.5, 0.4), deformar(new THREE.SphereGeometry(1.8, 11, 8), 0.14).translate(-1.4, -0.3, -0.6), deformar(new THREE.SphereGeometry(1.6, 10, 8), 0.15).translate(0.2, 1.4, -0.3)]);
-  const pinheiro = mesclar([new THREE.ConeGeometry(2.2, 3.4, 16).translate(0, 0, 0), new THREE.ConeGeometry(1.7, 3.0, 16).translate(0, 1.8, 0), new THREE.ConeGeometry(1.1, 2.6, 16).translate(0, 3.5, 0)]);
-  const arbusto = mesclar([deformar(new THREE.SphereGeometry(1, 10, 7), 0.15), deformar(new THREE.SphereGeometry(0.8, 9, 7), 0.15).translate(0.8, -0.1, 0.2)]);
-  const tipos = [
-    { n: 950, geo: copaLarga, troncoH: 4.5, copaY: 6.2, sc: [0.8, 1.5], cor: [0x101a10, 0x18240f, 0x0c120b] },
-    { n: 520, geo: pinheiro, troncoH: 2.2, copaY: 2.6, sc: [0.9, 1.7], cor: [0x0b130e, 0x0f1a12] },
-    { n: 900, geo: arbusto, troncoH: 0, copaY: 0.6, sc: [0.6, 1.4], cor: [0x121a0e, 0x1a2212, 0x0e140c], perto: true }
-  ];
-  const c3 = new THREE.Color();
-  for (const tp of tipos) {
-    const copa = new THREE.InstancedMesh(tp.geo, folha, tp.n), tr = tp.troncoH ? new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.26, tp.troncoH, 7), tronco, tp.n) : null;
-    let n = 0;
-    for (let k = 0; k < tp.n * 8 && n < tp.n; k++) {
+  /* --- floresta: árvores escaneadas do Poly Haven (CC0) como impostores — 16 vistas de cada árvore (cor + normal),
+         geradas por ferramentas/impostores.js; cada instância é um billboard que gira para a câmera, escolhe a vista
+         certa (com transição pontilhada entre vistas vizinhas), é iluminado pelas normais e balança com o vento --- */
+  const ARV = window.FORMOL_ARV || {}, TEXI = window.FORMOL_TEX || {}, especies = Object.keys(ARV).filter(k => TEXI[k + '_cor'] && TEXI[k + '_nor']);
+  E.impU = { value: 0 };
+  const lugar = (dMin, dMax, ex) => {
+    for (let k = 0; k < 40; k++) {
       const t = Math.random(), p = curva.getPointAt(t), tg = curva.getTangentAt(t), lat = V(-tg.z, 0, tg.x), s = Math.random() < 0.5 ? -1 : 1;
-      const d = tp.perto ? rand(6.5, 18) : 6.8 + Math.pow(Math.random(), 1.6) * 70, x = p.x + lat.x * s * d + rand(-2, 2), z = p.z + lat.z * s * d + rand(-2, 2);
-      if (distEstrada(x, z) < (tp.perto ? 6.2 : 7.2) || (z < -735 && Math.abs(x) < 60)) continue;
-      const sc = rand(...tp.sc);
-      if (tr) { o.position.set(x, tp.troncoH / 2 * sc, z); o.rotation.set(rand(-.04, .04), rand(0, 6), rand(-.04, .04)); o.scale.set(sc, sc, sc); o.updateMatrix(); tr.setMatrixAt(n, o.matrix); }
-      o.position.set(x, tp.copaY * sc, z); o.rotation.set(rand(-.1, .1), rand(0, 6), rand(-.1, .1)); o.scale.set(sc * rand(0.85, 1.2), sc * rand(0.85, 1.25), sc * rand(0.85, 1.2)); o.updateMatrix(); copa.setMatrixAt(n, o.matrix);
-      copa.setColorAt(n, c3.setHex(pick(tp.cor)).multiplyScalar(rand(0.8, 1.25))); n++;
+      const d = dMin + Math.pow(Math.random(), ex) * (dMax - dMin), x = p.x + lat.x * s * d + rand(-2, 2), z = p.z + lat.z * s * d + rand(-2, 2);
+      if (distEstrada(x, z) < dMin - 0.4 || (z < -735 && Math.abs(x) < 60)) continue;
+      return [x, z];
     }
-    copa.count = n; copa.castShadow = true; copa.receiveShadow = true; g.add(copa); if (tr) { tr.count = n; tr.castShadow = true; g.add(tr); }
-  }
+    return null;
+  };
+  const texI = (url, srgb) => { const t = new THREE.TextureLoader().load(url); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; return t; };
+  const matImp = k => {
+    const a = ARV[k], mt = new THREE.MeshStandardMaterial({ map: texI(TEXI[k + '_cor'], true), roughness: 0.9, metalness: 0, alphaTest: 0.45, side: THREE.DoubleSide }), tn = texI(TEXI[k + '_nor'], false);
+    mt.onBeforeCompile = sh => {
+      sh.uniforms.tNor = { value: tn }; sh.uniforms.uTempoI = E.impU; sh.uniforms.uImp = { value: new THREE.Vector4(a.W, a.H, a.base, 0) }; sh.uniforms.uGrade = { value: new THREE.Vector2(a.NV, a.COLS) };
+      sh.vertexShader = 'uniform vec4 uImp; uniform vec2 uGrade; uniform float uTempoI; varying vec3 vFrI; varying vec2 vUvQ; varying vec3 vRtI; varying vec3 vDirI;\n' + sh.vertexShader.replace('#include <project_vertex>', `
+  vec3 cI = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  float eI = length(instanceMatrix[1].xyz), yawI = atan(-instanceMatrix[0].z, instanceMatrix[0].x);
+  vec3 tcI = cameraPosition - cI; tcI.y = 0.0; vec3 dirI = tcI / max(length(tcI), 1e-4), rtI = vec3(dirI.z, 0.0, -dirI.x);
+  float hI = transformed.y;
+  vec3 wpI = cI + rtI * (transformed.x * uImp.x * eI) + vec3(0.0, (uImp.z + hI * (uImp.y - uImp.z)) * eI, 0.0);
+  float swI = sin(uTempoI * 1.1 + cI.x * 0.37 + cI.z * 0.21) * 0.6 + sin(uTempoI * 2.7 + cI.z * 0.5) * 0.25;
+  wpI += (rtI * 0.8 + dirI * 0.3) * swI * hI * hI * 0.16 * eI;
+  float qI = mod((atan(dirI.x, dirI.z) - yawI) / 6.2831853 * uGrade.x + uGrade.x * 4.0, uGrade.x), f0I = floor(qI);
+  vFrI = vec3(f0I, mod(f0I + 1.0, uGrade.x), qI - f0I); vUvQ = vec2(transformed.x + 0.5, 1.0 - hI); vRtI = rtI; vDirI = dirI;
+  vec4 mvPosition = viewMatrix * vec4(wpI, 1.0);
+  gl_Position = projectionMatrix * mvPosition;`);
+      sh.fragmentShader = 'uniform sampler2D tNor; uniform vec2 uGrade; varying vec3 vFrI; varying vec2 vUvQ; varying vec3 vRtI; varying vec3 vDirI;\nvec2 uvQuadro(float f) { float c = mod(f, uGrade.y), r = floor(f / uGrade.y); return vec2((c + vUvQ.x) / uGrade.y, (r + vUvQ.y) / (uGrade.x / uGrade.y)); }\n' + sh.fragmentShader
+        .replace('#include <map_fragment>', `float hdI = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
+  vec2 uvI = uvQuadro(hdI < vFrI.z ? vFrI.y : vFrI.x), gxI = dFdx(vUvQ) / vec2(uGrade.y, uGrade.x / uGrade.y), gyI = dFdy(vUvQ) / vec2(uGrade.y, uGrade.x / uGrade.y);
+  vec4 sampledDiffuseColor = textureGrad(map, uvI, gxI, gyI); diffuseColor *= sampledDiffuseColor;`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  vec3 nI = textureGrad(tNor, uvI, gxI, gyI).xyz * 2.0 - 1.0;
+  normal = normalize((viewMatrix * vec4(normalize(vRtI * nI.x + vec3(0.0, 1.0, 0.0) * nI.y + vDirI * nI.z), 0.0)).xyz);`);
+    };
+    return mt;
+  };
+  if (especies.length) {
+    const grandes = especies.filter(k => !/sapling/.test(k)), jovens = especies.filter(k => /sapling/.test(k)), plano = [];
+    for (let i = 0; i < 1600; i++) { const q = lugar(7.4, 85, 1.5); if (q) plano.push([pick(grandes.length ? grandes : especies), q[0], q[1], rand(0.75, 1.15)]); }
+    for (let i = 0; i < 650; i++) { const q = lugar(6.6, 30, 1.3); if (q) plano.push([pick(jovens.length ? jovens : especies), q[0], q[1], rand(0.45, 0.95)]); }
+    const quadI = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+    for (const k of especies) {
+      const lst = plano.filter(p => p[0] === k); if (!lst.length) continue;
+      const im = new THREE.InstancedMesh(quadI, matImp(k), lst.length);
+      lst.forEach((p, i) => { o.position.set(p[1], 0, p[2]); o.rotation.set(0, rand(0, Math.PI * 2), 0); o.scale.setScalar(p[3]); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
+      im.frustumCulled = false; g.add(im);
+    }
+    // samambaias de verdade (malha escaneada) na beira da estrada
+    const srcS = window.FORMOL_GLB && window.FORMOL_GLB.samambaia;
+    if (srcS && THREE.GLTFLoader) {
+      const bs = atob(srcS), us = new Uint8Array(bs.length); for (let i = 0; i < bs.length; i++) us[i] = bs.charCodeAt(i);
+      new THREE.GLTFLoader().parse(us.buffer, '', gs => {
+        const malhas = []; gs.scene.traverse(m => { if (m.isMesh) malhas.push(m); });
+        for (const m of malhas) {
+          const N = 170, im = new THREE.InstancedMesh(m.geometry, m.material, N); let n = 0;
+          m.material.envMap = null; m.material.roughness = 0.75;
+          for (let i = 0; i < N; i++) { const q = lugar(6.3, 16, 1.6); if (!q) continue; o.position.set(q[0], 0, q[1]); o.rotation.set(0, rand(0, Math.PI * 2), 0); o.scale.setScalar(rand(1.4, 2.6)); o.updateMatrix(); im.setMatrixAt(n++, o.matrix); }
+          im.count = n; im.receiveShadow = true; im.frustumCulled = false; g.add(im);
+        }
+      }, e => console.warn('samambaia.glb', e));
+    }
+  } else {
+    /* --- mata: copas largas (vários volumes), pinheiros e arbustos, com variação de cor --- */
+    const tronco = new THREE.MeshStandardMaterial({ color: 0x1c1611, roughness: 1 });
+    const folha = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
+    const copaLarga = mesclar([deformar(new THREE.SphereGeometry(2.4, 18, 13), 0.12).translate(0, 0, 0), deformar(new THREE.SphereGeometry(1.9, 11, 8), 0.14).translate(1.6, -0.5, 0.4), deformar(new THREE.SphereGeometry(1.8, 11, 8), 0.14).translate(-1.4, -0.3, -0.6), deformar(new THREE.SphereGeometry(1.6, 10, 8), 0.15).translate(0.2, 1.4, -0.3)]);
+    const pinheiro = mesclar([new THREE.ConeGeometry(2.2, 3.4, 16).translate(0, 0, 0), new THREE.ConeGeometry(1.7, 3.0, 16).translate(0, 1.8, 0), new THREE.ConeGeometry(1.1, 2.6, 16).translate(0, 3.5, 0)]);
+    const arbusto = mesclar([deformar(new THREE.SphereGeometry(1, 10, 7), 0.15), deformar(new THREE.SphereGeometry(0.8, 9, 7), 0.15).translate(0.8, -0.1, 0.2)]);
+    const tipos = [
+      { n: 950, geo: copaLarga, troncoH: 4.5, copaY: 6.2, sc: [0.8, 1.5], cor: [0x101a10, 0x18240f, 0x0c120b] },
+      { n: 520, geo: pinheiro, troncoH: 2.2, copaY: 2.6, sc: [0.9, 1.7], cor: [0x0b130e, 0x0f1a12] },
+      { n: 900, geo: arbusto, troncoH: 0, copaY: 0.6, sc: [0.6, 1.4], cor: [0x121a0e, 0x1a2212, 0x0e140c], perto: true }
+    ];
+    const c3 = new THREE.Color();
+    for (const tp of tipos) {
+      const copa = new THREE.InstancedMesh(tp.geo, folha, tp.n), tr = tp.troncoH ? new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.26, tp.troncoH, 7), tronco, tp.n) : null;
+      let n = 0;
+      for (let k = 0; k < tp.n * 8 && n < tp.n; k++) {
+        const t = Math.random(), p = curva.getPointAt(t), tg = curva.getTangentAt(t), lat = V(-tg.z, 0, tg.x), s = Math.random() < 0.5 ? -1 : 1;
+        const d = tp.perto ? rand(6.5, 18) : 6.8 + Math.pow(Math.random(), 1.6) * 70, x = p.x + lat.x * s * d + rand(-2, 2), z = p.z + lat.z * s * d + rand(-2, 2);
+        if (distEstrada(x, z) < (tp.perto ? 6.2 : 7.2) || (z < -735 && Math.abs(x) < 60)) continue;
+        const sc = rand(...tp.sc);
+        if (tr) { o.position.set(x, tp.troncoH / 2 * sc, z); o.rotation.set(rand(-.04, .04), rand(0, 6), rand(-.04, .04)); o.scale.set(sc, sc, sc); o.updateMatrix(); tr.setMatrixAt(n, o.matrix); }
+        o.position.set(x, tp.copaY * sc, z); o.rotation.set(rand(-.1, .1), rand(0, 6), rand(-.1, .1)); o.scale.set(sc * rand(0.85, 1.2), sc * rand(0.85, 1.25), sc * rand(0.85, 1.2)); o.updateMatrix(); copa.setMatrixAt(n, o.matrix);
+        copa.setColorAt(n, c3.setHex(pick(tp.cor)).multiplyScalar(rand(0.8, 1.25))); n++;
+      }
+      copa.count = n; copa.castShadow = true; copa.receiveShadow = true; g.add(copa); if (tr) { tr.count = n; tr.castShadow = true; g.add(tr); }
+    }
+  
+    }
 
   /* --- postes de luz de sódio (usam o pool de luzes do jogo) --- */
   const ferro = new THREE.MeshStandardMaterial({ color: 0x2a2d2f, roughness: 0.6, metalness: 0.7 });
@@ -3236,7 +3354,7 @@ const ESTRADA = { g: new THREE.Group(), ativa: false, t: 0, u: 0, vel: 0, chegou
   E.spray = []; for (let i = 0; i < 40; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.glow, color: 0x9aa4ac, transparent: true, opacity: 0, depthWrite: false })); g.add(s); E.spray.push({ s, t: 1, v: V() }); }
 }
 
-/* --- o carro do prólogo: modelo "Volvo 240 styled sedan" (Libau Media, CC BY 4.0) --- */
+/* --- o carro do prólogo: "Executive Sedan" (vinish.dev, CC BY 4.0), com as quatro rodas separadas (Wheel_FL/FR/RL/RR) --- */
 function carroGLB() {
   const E = ESTRADA, src = window.FORMOL_GLB && window.FORMOL_GLB.carro;
   if (!src || !THREE.GLTFLoader) return;
@@ -3248,21 +3366,20 @@ function carroGLB() {
     const caixa = o => new THREE.Box3().setFromObject(o);
     // o arquivo traz um jogo de rodas solto ao lado do carro: fica só o que está dentro da carroceria
     const corpo = new THREE.Box3(); m.traverse(o => { if (o.isMesh && /main.?body/i.test(o.material && o.material.name)) corpo.union(caixa(o)); });
-    const sobras = new THREE.Group();
-    if (!corpo.isEmpty()) { corpo.expandByScalar(corpo.getSize(V()).length() * 0.08); const fora = []; m.traverse(o => { if (o.isMesh && !corpo.containsPoint(caixa(o).getCenter(V()))) fora.push(o); }); const nos = new Set(fora.filter(o => /^(Cylinder|Circle)/.test(o.parent.name)).map(o => o.parent)); fora.forEach(o => { if (!nos.has(o.parent)) o.parent.remove(o); }); nos.forEach(o => sobras.attach(o)); ad.updateMatrixWorld(true); }
+    if (!corpo.isEmpty()) { corpo.expandByScalar(corpo.getSize(V()).length() * 0.08); const fora = []; m.traverse(o => { if (o.isMesh && !corpo.containsPoint(caixa(o).getCenter(V()))) fora.push(o); }); fora.forEach(o => o.parent.remove(o)); ad.updateMatrixWorld(true); }
     // eixos: comprimento = maior medida, altura = menor
     const b0 = caixa(ad), sz = b0.getSize(V()), ord = ['x', 'y', 'z'].sort((a, b) => sz[b] - sz[a]);
     const vec = a => V(a === 'x' ? 1 : 0, a === 'y' ? 1 : 0, a === 'z' ? 1 : 0), comp = vec(ord[0]), cima = vec(ord[2]), lado = V().crossVectors(cima, comp);
     ad.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(lado, cima, comp).transpose()); ad.updateMatrixWorld(true);
     // frente = lado dos faróis; teto = lado dos vidros
     let farol = null, lanterna = null; const vidros = [];
-    m.traverse(o => { if (!o.isMesh) return; const n = (o.material && o.material.name || '') + ' ' + o.name; if (/headlight/i.test(n)) farol = o; if (/tail/i.test(n)) lanterna = o; if (/glass/i.test(n)) vidros.push(o); });
+    m.traverse(o => { if (!o.isMesh) return; const mn = o.material && o.material.name || '', n = mn + ' ' + o.name; if (/headlight/i.test(n) || mn === 'Lens') farol = o; if (/tail/i.test(n) || mn === 'Lens_Red') lanterna = o; if (/glass/i.test(n)) vidros.push(o); });
     let b = caixa(ad), c = b.getCenter(V());
     if (farol && caixa(farol).getCenter(V()).z < c.z) { ad.rotateY(Math.PI); ad.updateMatrixWorld(true); }
     b = caixa(ad); c = b.getCenter(V());
     if (vidros.length) { const cv = new THREE.Box3(); vidros.forEach(v => cv.union(caixa(v))); if (cv.getCenter(V()).y < c.y) { ad.rotateZ(Math.PI); ad.updateMatrixWorld(true); } }
     // escala de sedã real (4,79 m), assentado no chão e centrado
-    b = caixa(ad); ad.scale.multiplyScalar(4.79 / b.getSize(V()).z); ad.updateMatrixWorld(true);
+    b = caixa(ad); ad.scale.multiplyScalar(4.95 / b.getSize(V()).z); ad.updateMatrixWorld(true);
     b = caixa(ad); c = b.getCenter(V()); ad.position.set(-c.x, -b.min.y, -c.z); ad.updateMatrixWorld(true);
     b = caixa(ad);
     // materiais: reflexos da noite, vidro sem transmissão (barato), faróis e lanternas acesos
@@ -3271,15 +3388,16 @@ function carroGLB() {
       for (const mt of [].concat(o.material)) {
         if (mt.isMeshStandardMaterial) { mt.envMap = E.env; mt.envMapIntensity = 1.1; }
         if (mt.transmission) { mt.transmission = 0; mt.transparent = true; mt.opacity = 0.38; mt.depthWrite = false; if (mt.color) mt.color.setHex(0x0b1014); mt.roughness = 0.05; mt.metalness = 0.2; mt.side = THREE.DoubleSide; }
-        if (/headlight/i.test(mt.name)) { mt.emissive = new THREE.Color(0xfff0d8); mt.emissiveMap = mt.map || null; mt.emissiveIntensity = 2.2; }
-        if (/tail/i.test(mt.name)) { mt.emissive = new THREE.Color(0xff1a10); mt.emissiveMap = mt.map || null; mt.emissiveIntensity = 1.6; }
+        if (/headlight|^Projector$/i.test(mt.name)) { mt.emissive = new THREE.Color(0xfff0d8); mt.emissiveMap = mt.map || null; mt.emissiveIntensity = 2.2; }
+        if (/tail|^Reflector$/i.test(mt.name)) { mt.emissive = new THREE.Color(0xff1a10); mt.emissiveMap = mt.map || null; mt.emissiveIntensity = 1.6; }
       }
     });
     // medidas (ainda nas coordenadas do próprio carro): rodas, faróis, lanternas, para-brisa, cabine
     const rodas = [];
-    m.traverse(o => { if (/^Cylinder\.?\d*$/.test(o.name)) { const bb = caixa(o), cc = bb.getCenter(V()); if (cc.y < b.min.y + 0.6 && Math.abs(cc.z) > 0.6) rodas.push({ pneu: o, c: cc, r: bb.getSize(V()).y / 2 }); } });
+    m.traverse(o => { if (/^(Cylinder\.?\d*|roda_(frente|tras)_(dir|esq)|Wheel_(FL|FR|RL|RR))$/.test(o.name)) { const bb = caixa(o), cc = bb.getCenter(V()); if (cc.y < b.min.y + 0.6 && Math.abs(cc.z) > 0.6) rodas.push({ pneu: o, c: cc, r: bb.getSize(V()).y / 2 }); } });
     const calotas = []; m.traverse(o => { if (/^Circle\.?\d*$/.test(o.name)) calotas.push({ o, c: caixa(o).getCenter(V()) }); });
-    const fb = farol ? caixa(farol) : null, lb = lanterna ? caixa(lanterna) : null;
+    const hC = b.getSize(V()).y, lC = b.getSize(V()).x * 0.86, est = z => new THREE.Box3(V(-lC / 2, b.min.y + hC * 0.42, z - 0.02), V(lC / 2, b.min.y + hC * 0.5, z));
+    const fb = farol ? caixa(farol) : est(b.max.z), lb = lanterna ? caixa(lanterna) : est(b.min.z + 0.02);
     // para-brisa: os vértices de vidro da parte da frente (neste modelo todas as janelas são uma malha só)
     let para = null; {
       const pts = [], p = V(); let maxZ = -1e9;
@@ -3291,23 +3409,13 @@ function carroGLB() {
     // troca o carro feito em código pelo modelo (ficam o farol, os brilhos, o Felipe e as gotas do para-brisa)
     const car = E.carro;
     for (const o of car.children) if (o.isMesh && o !== E.parabrisa) o.visible = false;
+    for (const r of E.rodas) r.visible = false; // as rodas do carro feito em código são grupos: sem isso ficavam paradas por cima das do modelo
     E.limp.forEach(p => { p.visible = false; });
     car.add(ad); car.updateMatrixWorld(true);
-    // as rodas raiadas soltas, no mesmo referencial do carro
-    const ad2 = new THREE.Group(); ad2.position.copy(ad.position); ad2.quaternion.copy(ad.quaternion); ad2.scale.copy(ad.scale); car.add(ad2); ad2.add(sobras); car.updateMatrixWorld(true);
-    const jogos = []; sobras.children.filter(o => /^Cylinder/.test(o.name)).forEach(cy => { const cc = caixa(cy).getCenter(V()); let cal = null, dm = 1e9; sobras.children.filter(o => /^Circle/.test(o.name)).forEach(ci => { const d = caixa(ci).getCenter(V()).distanceTo(cc); if (d < dm) { dm = d; cal = ci; } }); jogos.push({ cy, cal, cc, lado: cal ? Math.sign(caixa(cal).getCenter(V()).x - cc.x) : 1 }); });
-    const wl = V();
-    E.rodas = rodas.map((w, i) => {
-      const piv = new THREE.Object3D(); car.add(piv);
-      const j = jogos[i];
-      if (j) {
-        piv.position.copy(car.worldToLocal(j.cc.clone())); car.updateMatrixWorld(true); piv.updateMatrixWorld(true);
-        piv.attach(j.cy); if (j.cal) piv.attach(j.cal);
-        car.worldToLocal(wl.copy(w.c)); piv.position.copy(wl);
-        const ladoRoda = Math.sign(wl.x) || 1; if (ladoRoda !== j.lado) piv.scale.x = -1;
-        w.pneu.visible = false; for (const cl of calotas) if (cl.c.distanceTo(w.c) < w.r * 1.3) cl.o.visible = false;
-      } else { piv.position.copy(car.worldToLocal(w.c.clone())); car.updateMatrixWorld(true); piv.updateMatrixWorld(true); piv.attach(w.pneu); }
-      return piv;
+    // rodas: cada uma do modelo num pivô no centro do eixo, que gira com a velocidade
+    E.rodas = rodas.map(w => {
+      const piv = new THREE.Object3D(); piv.position.copy(w.c); car.add(piv); car.updateMatrixWorld(true); piv.updateMatrixWorld(true); // w.c já está nas coordenadas do carro
+      piv.attach(w.pneu); return piv;
     });
     if (rodas.length) E.raioRoda = rodas[0].r;
     if (fb) { const fc = fb.getCenter(V()), meia = Math.max(0.3, fb.getSize(V()).x * 0.38); E.farois.forEach((f, i) => f.position.set((i ? 1 : -1) * meia, fc.y, fb.max.z + 0.06)); E.farol.position.set(0, fc.y, fb.max.z + 0.05); }
@@ -3376,6 +3484,7 @@ const CAMV = { pos: new THREE.Vector3(), alvo: new THREE.Vector3(), fix: new THR
 function estradaIniciar() {
   const E = ESTRADA; E.ativa = true; E.g.visible = true; E.chuva.visible = true; E.t = 0; E.u = 0; E.vel = 15; E.chegou = false; E.chegada = false; E.plano = 0; E.planoT = 0; E.ordem = [0, 1, 3, 5, 6, 7, 8, 1, 3, 0, 5, 6];
   E.fog0 = scene.fog.density; E.fogC = scene.fog.color.getHex(); E.amb0 = ambient.intensity; E.cor0 = [ambient.color.getHex(), ambient.groundColor.getHex()];
+  E.bg0 = scene.background; scene.background = new THREE.Color(0x0a0e14);
   scene.fog.density = 0.011; scene.fog.color.setHex(0x0a0e14); ambient.intensity = 1.5; ambient.color.setHex(0x4a5d78); ambient.groundColor.setHex(0x14161a); E.ambBase = 1.5;
   E.g.updateMatrixWorld(true);
   for (const l of E.luzes) { l.poste.updateMatrixWorld(true); l.pos.copy(l.poste.localToWorld(l.local.clone())); l.on = true; LIGHTS.push(l); }
@@ -3385,12 +3494,38 @@ function estradaIniciar() {
 }
 function estradaParar() {
   const E = ESTRADA; if (!E.ativa) return; E.ativa = false; E.g.visible = false; E.chuva.visible = false; E.farol.intensity = 0; CINE.custom = null;
+  if (E.bg0) scene.background = E.bg0;
   scene.fog.density = E.fog0; scene.fog.color.setHex(E.fogC); ambient.intensity = E.amb0; ambient.color.setHex(E.cor0[0]); ambient.groundColor.setHex(E.cor0[1]); CUTL.intensity = 0;
   for (const l of E.luzes) { const i = LIGHTS.indexOf(l); if (i >= 0) LIGHTS.splice(i, 1); }
   somCarro(false);
 }
 function estradaChegar() { ESTRADA.chegada = true; ESTRADA.planoT = 0; }
 const _o3 = new THREE.Object3D();
+// reflexo planar da pista (mesma conta do Reflector do three.js): câmera espelhada no plano y da pista, com plano de corte oblíquo
+const _rN = new THREE.Vector3(0, 1, 0), _rP = new THREE.Vector3(), _rV = new THREE.Vector3(), _rT = new THREE.Vector3(), _rL = new THREE.Vector3(), _rM = new THREE.Matrix4(), _rPl = new THREE.Plane(), _rQ = new THREE.Vector4(), _rC = new THREE.Vector4();
+function estradaReflexo() {
+  const E = ESTRADA; if (!E.reflRT || !E.asfalto) return;
+  const w = Math.max(64, rtMain.width >> 1), h = Math.max(64, rtMain.height >> 1); if (E.reflRT.width !== w || E.reflRT.height !== h) E.reflRT.setSize(w, h);
+  const yP = E.g.position.y + 0.03; if (camera.position.y <= yP + 0.01) return;
+  _rP.set(camera.position.x, yP, camera.position.z);
+  const vc = E.reflCam;
+  _rV.copy(_rP).sub(camera.position).reflect(_rN).negate().add(_rP);
+  _rM.extractRotation(camera.matrixWorld); _rL.set(0, 0, -1).applyMatrix4(_rM).add(camera.position);
+  _rT.copy(_rP).sub(_rL).reflect(_rN).negate().add(_rP);
+  vc.position.copy(_rV); vc.up.set(0, 1, 0).applyMatrix4(_rM).reflect(_rN); vc.lookAt(_rT);
+  vc.near = camera.near; vc.far = camera.far; vc.updateMatrixWorld(); vc.projectionMatrix.copy(camera.projectionMatrix);
+  E.reflMat.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(vc.projectionMatrix).multiply(vc.matrixWorldInverse);
+  _rPl.setFromNormalAndCoplanarPoint(_rN, _rP).applyMatrix4(vc.matrixWorldInverse);
+  _rC.set(_rPl.normal.x, _rPl.normal.y, _rPl.normal.z, _rPl.constant);
+  const pe = vc.projectionMatrix.elements;
+  _rQ.set((Math.sign(_rC.x) + pe[8]) / pe[0], (Math.sign(_rC.y) + pe[9]) / pe[5], -1, (1 + pe[10]) / pe[14]);
+  _rC.multiplyScalar(2 / _rC.dot(_rQ)); pe[2] = _rC.x; pe[6] = _rC.y; pe[10] = _rC.z + 1 - 0.003; pe[14] = _rC.w;
+  vc.projectionMatrixInverse.copy(vc.projectionMatrix).invert();
+  const fora = [E.asfalto, E.chuva, E.anelM], vis = fora.map(o => o.visible); fora.forEach(o => { o.visible = false; });
+  const sa = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+  renderer.setRenderTarget(E.reflRT); renderer.clear(); renderer.render(scene, vc);
+  renderer.shadowMap.autoUpdate = sa; fora.forEach((o, i) => { o.visible = vis[i]; });
+}
 function estradaQuadro(dt, time) {
   const E = ESTRADA; if (!E.ativa) return; E.t += dt;
   // o carro anda na velocidade que faz ele chegar ao portão junto com o fim do diálogo
@@ -3401,7 +3536,10 @@ function estradaQuadro(dt, time) {
   const cp = E.curva.getPointAt(E.u), tg = E.curva.getTangentAt(Math.min(0.999, E.u + 0.002)).normalize();
   const car = E.carro; car.position.copy(cp); car.position.y = Math.sin(E.t * 9) * 0.004 * Math.min(1, E.vel / 5); car.rotation.set(0, Math.atan2(tg.x, tg.z), Math.sin(E.t * 1.3) * 0.004);
   car.updateMatrixWorld(true);
-  for (const r of E.rodas) r.rotation.x += E.vel * dt / (E.raioRoda || 0.32);
+  // giro visível: na velocidade real a roda anda ~38° por quadro, quase meio raio do aro (72°), e o olho a vê parada (efeito "roda de carroça");
+  // limita o passo por quadro para o giro ser legível para a frente
+  const giro = Math.min(E.vel * dt / (E.raioRoda || 0.32), 0.21);
+  for (const r of E.rodas) r.rotation.x += giro;
   // limpadores e as gotas que eles apagam
   const ctx = E.gotasCtx, fase = Math.sin(E.t * 4.2) * 0.5 + 0.5;
   E.limp.forEach((p, i) => { p.rotation.y = fase * 1.35 - 0.1; });
@@ -3420,12 +3558,13 @@ function estradaQuadro(dt, time) {
   else { E.planoT += dt; pl = PLANOS[E.ordem[E.plano % E.ordem.length]]; if (E.planoT > pl.dur) { E.planoT = 0; E.plano++; pl = PLANOS[E.ordem[E.plano % E.ordem.length]]; } }
   pl.f(CAMV, E.chegada ? E.planoT / 6 : E.planoT / pl.dur, wcp, fw, lw, car);
   camera.position.copy(CAMV.pos); camera.lookAt(CAMV.alvo); camera.rotateZ(Math.sin(time * 0.5) * (pl.dentro ? 0.008 : 0.004));
+  if (E.camDebug) { camera.position.copy(E.camDebug.pos); camera.lookAt(E.camDebug.alvo); }   // usado pelos testes de captura
   E.interior = !!pl.dentro; E.parabrisa.visible = E.interior; E.nomePlano = pl.nome;
   const dCar = camera.position.distanceTo(wcp);
   CUTL.position.copy(camera.position).add(new THREE.Vector3(0, 1.2, 0)); CUTL.intensity = pl.dentro ? 0.9 : dCar < 12 ? 6 : 0; CUTL.distance = pl.dentro ? 2.5 : 14; if (pl.dentro) CUTL.position.copy(local(car, 0, (ESTRADA.cab || { y: 1.2 }).y + 0.1, (ESTRADA.cab || { z: 0 }).z + 0.3));
   E.farois.forEach(f => { f.visible = !E.glb && !pl.dentro && dCar > 4; }); (E.lanternas || []).forEach(l => { l.visible = !E.glb; });
   // chuva: luz dos 6 postes mais próximos da câmera, do farol e do relâmpago
-  const U = E.chuvaU; U.uTempo.value = E.t; U.uCam.value.copy(camera.position);
+  const U = E.chuvaU; U.uTempo.value = E.t; E.pocaU.uTempo.value = E.t; E.impU.value = E.t; if (scene.background && scene.background.isColor) scene.background.copy(scene.fog.color).multiplyScalar(1.15); U.uCam.value.copy(camera.position);
   const perto = E.luzes.map(l => [l.pos.distanceToSquared(camera.position), l]).sort((a, b) => a[0] - b[0]);
   for (let i = 0; i < 6; i++) U.uLuz.value[i].copy(perto[i] ? perto[i][1].pos : new THREE.Vector3(0, -999, 0));
   U.uFarolP.value.copy(local(car, 0, 0.75, 2.3)); U.uFarolD.value.copy(fw).add(new THREE.Vector3(0, -0.04, 0)).normalize();
@@ -4878,6 +5017,7 @@ function renderFrame(time, dt = 0.016) {
   // adaptação do olho: no escuro e sem lanterna a exposição sobe devagar; com luz cai rápido
   const tgt = (fl.on && fl.battery > 0 && !P.hidden) ? 2.7 : 2.7 + 1.1 * (1 - lightAt(P.pos));
   EXPO = lerp(EXPO, tgt * OPT.bright / 100, Math.min(1, dt * (tgt > EXPO ? 0.35 : 2.5)));
+  if (ESTRADA.ativa) estradaReflexo();
   renderer.setRenderTarget(rtMain); renderer.render(scene, camera);
   if (playing && !P.dead && !P.won && MODE !== 'cut' && !KP.active && !FZ.active && TORCH.stowK < 0.98) {
     vmRoot.matrix.copy(camera.matrixWorld); vmRoot.updateMatrixWorld(true); updateViewmodelLight(dt);

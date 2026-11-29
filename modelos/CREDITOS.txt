@@ -1,8 +1,13 @@
 Modelos 3D de terceiros usados no jogo
 
-Carro.glb — "Volvo 240 styled sedan car downloadable"
-  Autor: Libau Media (https://sketchfab.com/robinmikart)
-  Fonte: https://sketchfab.com/3d-models/volvo-240-styled-sedan-car-downloadable-66697669831b47cea7874fc8c4544e74
-  Licença: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
-  Uso: carro do Felipe na cutscene do prólogo. Alterações: orientação e escala ajustadas,
-  vidro com transmissão trocado por transparência, faróis e lanternas emissivos, rodas animadas.
+Carro.glb — "Executive Sedan"
+  Autor: vinish.dev (https://vinish.dev/free-3d-models/)
+  Licença: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+  Uso: carro do Felipe na cutscene do prólogo. Arquivo sem alterações; no jogo, escala e posição ajustadas,
+  faróis e lanternas acesos, e as quatro rodas (Wheel_FL/FR/RL/RR) giram com a velocidade.
+
+Samambaia.glb — "Fern 02", Poly Haven (https://polyhaven.com/a/fern_02)
+  Licença: CC0 (domínio público). Texturas reduzidas para 512 px, alfa unido à cor (ferramentas/samambaia.js).
+
+imagens/arvores/*.webp — impostores (16 vistas de cor e normal) gerados por ferramentas/impostores.js a partir de
+  "Fir Tree 01", "Pine Tree 01" e "Fir Sapling Medium", Poly Haven (https://polyhaven.com/models), licença CC0.

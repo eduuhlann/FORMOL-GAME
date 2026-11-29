@@ -65,7 +65,6 @@ Estados: patrulha → investigar → caçar → perseguir → fuga pela luz → 
 - **Sustos roteirizados**, cada um com 2–3 s de silêncio antes:
   - a gaveta 7 se abre sozinha;
   - o corpo some da maca;
-  - o telefone toca (linha cortada desde 1984);
   - a porta corta-fogo bate;
   - as velas da capela apagam;
   - choro nas galerias.

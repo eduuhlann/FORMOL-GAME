@@ -6,9 +6,11 @@ Numa noite de chuva, Annah, 17 anos, diz ao pai que vai para a casa da amiga Nay
 
 Lá dentro, pelos alto-falantes, a voz da Annah. Nas fitas cassete espalhadas pelo prédio, a outra história: a do Dr. Antônio Varela e do Programa Noite Longa, que trancava pacientes no escuro absoluto.
 
-> **Não há monstro.** O terror é psicológico: vozes, passos, o telefone que toca numa linha cortada desde 1984, vultos e a capa de chuva amarela no fim do corredor, que some quando você chega perto. A criatura que existia antes está guardada na branch `criatura-p14`.
+> **Não há monstro.** O terror é psicológico: vozes, passos, portas que batem sozinhas e vultos que somem quando a luz encosta. A criatura que existia antes está guardada na branch `criatura-p14`.
 >
 > **O mapa cresce com os objetivos.** No capítulo I você começa só com a recepção, o corredor central e a enfermaria. Cada fusível no Quadro Geral libera uma trava: Administração → Ala de Pacientes → Necrotério e Autópsia → Subsolo e Asilo Antigo. O **objetivo atual** aparece no canto da tela.
+
+> **O Asilo Antigo (1931)** fica 2,4 m abaixo do prédio: desce-se por uma escadaria de verdade (14 degraus, corrimão, placa esmaltada) no fundo do subsolo. Lá embaixo é o dormitório revirado: recepção com balcão e bancos de espera, três dormitórios de beliches tombados e colchões arrancados, banheiro coletivo com boxes e pias, refeitório, enfermaria e rouparia, com muito sangue.
 
 ## Como jogar
 
@@ -28,6 +30,9 @@ Lá dentro, pelos alto-falantes, a voz da Annah. Nas fitas cassete espalhadas pe
 | Espaço / E / clique | encaixar o fusível no Quadro Geral (minigame de 3 etapas) |
 | Roda do mouse | ↓ guarda a lanterna · ↑ pega de volta |
 | Q | jogar garrafa (distrai) |
+| G | acender e jogar sinalizador |
+| I | mochila: pilhas, fusíveis, lâmpadas, sinalizadores, garrafas e documentos (fitas para ouvir de novo) |
+| R | trocar a pilha da lanterna (as pilhas ficam guardadas na mochila) |
 | T | parar a fita do walkman |
 | Tab / V / Esc | mapa / balanço da câmera / pausa |
 | Espaço (segurar) | pular intro e cutscenes |
@@ -41,12 +46,12 @@ O jogo começa com um prólogo só de som, na cozinha do Felipe: a saída da Ann
 1. **Apagão:** a porta de ferro trava atrás de você. 5 fusíveis no Quadro Geral da recepção. Cada um é encaixado num minigame de 3 etapas (errou, o fusível trinca). O celular da Annah está na recepção.
 2. **Noite Longa:** Pavilhão Leste. A Annah fala pelos alto-falantes. 3 sessões gravadas do Dr. Varela dão o código do escritório, onde ele ainda está sentado desde 1987.
 3. **Formol:** capela, fototerapia e crematório. 3 lâmpadas de arco no console e a descarga de 10.000 lux: uma visão de 1983 e a sobrecarga que joga o prédio no escuro.
-4. **Amanhecer:** galerias subterrâneas, o quarto da enfermeira Celeste, a manivela e o portão do Pátio Interno, onde a Annah espera o sol nascer.
+4. **Amanhecer:** galerias subterrâneas, o quarto da enfermeira Celeste, a manivela e o portão do Pátio Interno. Ao nascer do sol, no banco do pátio, um saco preto de necrotério. É a Annah. As sirenes chegam, a polícia acha o carro do Felipe na frente do portão e decide entrar em **5 minutos** (você acompanha tudo pelo rádio da polícia). Felipe carrega a filha pelas galerias e pelo alçapão até a saída de serviço do crematório, no Pavilhão Leste, e foge pela mata. Se o tempo acabar, a polícia o encontra abraçado ao corpo, e a fuga recomeça do banco.
 
 ### Os dois finais
-O que decide o final é o **diário da Annah**: 6 páginas espalhadas pelos capítulos (o objetivo mostra quantas você leu).
-- **Já é dia:** com 5 ou mais páginas lidas, você entendeu a sua filha. Ela volta para casa com você.
-- **Noite eterna:** com menos de 5, ela não reconhece o pai e volta para o escuro.
+O **diário da Annah** (6 páginas espalhadas pelos capítulos; o objetivo mostra quantas você leu) decide o que o Felipe sabe no fim:
+- **Para casa:** com 5 ou mais páginas, ele entendeu por que ela foi até lá. Enterra a filha onde o sol bate primeiro.
+- **A mata:** com menos de 5, ele foge sem saber por quê, e as páginas ficam para trás no escuro.
 
 Também tem:
 - 10 fitas cassete da história paralela do Dr. Varela (Pausa → Fitas para ouvir de novo);
@@ -102,6 +107,8 @@ FORMOL/
 
 ## Editar o jogo
 
+As texturas geradas de paredes, pisos, sangue, infiltrações, metais, madeira, tecido e asfalto ficam em `imagens/texturas/` e são embutidas no build para funcionar offline. A análise visual, a aplicação dos materiais e os prompts estão em [documentacao/TEXTURAS.md](documentacao/TEXTURAS.md).
+
 1. Altere `codigo-fonte/game.js`. Os números de balanceamento ficam no objeto `CFG`, no topo do arquivo.
 2. Gere o jogo de novo com um destes comandos:
    ```
@@ -135,6 +142,7 @@ Os testes usam o Chrome instalado. As capturas ficam em `testes/capturas/`, que 
 
 - Carro do prólogo: "Executive Sedan", de vinish.dev ([vinish.dev/free-3d-models](https://vinish.dev/free-3d-models/)), licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Arquivo em `modelos/Carro.glb` (detalhes em `modelos/CREDITOS.txt`).
 - Floresta do prólogo: árvores "Fir Tree 01", "Pine Tree 01" e "Fir Sapling Medium" e a samambaia "Fern 02", do [Poly Haven](https://polyhaven.com/models) (CC0). As árvores (milhões de triângulos cada) viram impostores de 16 vistas com `codigo-fonte/ferramentas/impostores.js` (atlas em `imagens/arvores/`); a samambaia é empacotada por `codigo-fonte/ferramentas/samambaia.js`.
+- Corpo do esconderijo do vigia: "dead body from resident evil ORC", de aria-scorpion ([Sketchfab](https://sketchfab.com/3d-models/dead-body-from-resident-evil-orc-b694b49dc1ec461db20f2eca1d15674a)), licença declarada CC BY 4.0. Arquivo em `modelos/Corpo.glb`.
 - GLTFLoader do Three.js r158 (MIT), em `codigo-fonte/vendor/GLTFLoader.js`.
 
 - **Direção, design, código, arte procedural e som:** eduuhlann.

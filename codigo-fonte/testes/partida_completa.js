@@ -57,10 +57,15 @@ const S = require('path').join(__dirname, 'capturas'); require('fs').mkdirSync(S
   log('fase:', await ev(() => window.__FORMOL.DAWN.phase), 'IA', await ev(() => window.__FORMOL.AI.state));
   await ev(() => { const F = window.__FORMOL; F.P.pos.set(30 * 2 + 1, 0, 45 * 2 + 1); F.P.yaw = Math.PI; F.P.pitch = 0.05; });
   for (let k = 0; k < 6; k++) await ev(() => window.__FORMOL.sim(4));
-  log('após o sol:', await ev(() => window.__FORMOL.AI.state), 'rua ativa', await ev(() => window.__FORMOL.STREET.active));
+  log('após o sol:', await ev(() => window.__FORMOL.AI.state), '| fim:', await ev(() => window.__FORMOL.FIM.fase));
   await ev(() => { const F = window.__FORMOL; F.P.yaw = 0; F.P.pos.set(31 * 2, 0, 44.5 * 2 + 1); }); await p.waitForTimeout(900); await p.screenshot({ path: S + '/v_sunrise.png' });
   await ev(() => window.__FORMOL.showMap(true)); await p.waitForTimeout(200); await p.screenshot({ path: S + '/v_map.png' }); await ev(() => window.__FORMOL.showMap(false));
-  log('rua:', await goTo(30 * 2 + 1, 48 * 2 + 0.6, Math.PI)); await press(); await p.waitForTimeout(500);
+  // o fim novo: abrir o saco, carregar a Annah, sair pela porta de serviço do crematório
+  await ev(() => { const F = window.__FORMOL, q = F.FIM.it.pos; F.P.pos.set(q.x, 0, q.z - 0.4); F.P.yaw = Math.PI; F.sim(0.2); }); await press();
+  for (let i = 0; i < 90; i++) { await p.waitForTimeout(1000); if (await ev(() => window.__FORMOL.FIM.fase === 'pronto')) break; }
+  await press(); log('fuga:', await ev(() => window.__FORMOL.FIM.fase), await ev(() => document.getElementById('cron').textContent));
+  log('saída:', await goTo(61 * 2 + 1.3, 29 * 2 + 1, -Math.PI / 2)); await press();
+  for (let i = 0; i < 30; i++) { await p.waitForTimeout(1000); if (await ev(() => window.__FORMOL.P.won)) break; }
   log('venceu', await ev(() => window.__FORMOL.P.won), await ev(() => document.getElementById('win').style.display), 'liberados', await ev(() => localStorage.getItem('formol_unlocked')));
   await p.screenshot({ path: S + '/v_win.png' });
   console.log(errs.slice(0, 15).join('\n') || 'sem erros'); await b.close();

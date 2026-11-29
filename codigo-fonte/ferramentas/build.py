@@ -36,8 +36,17 @@ if os.path.isdir(d_arv):
             tex[f[:-5]] = 'data:image/webp;base64,' + base64.b64encode(open(os.path.join(d_arv, f), 'rb').read()).decode()
     if os.path.isfile(os.path.join(d_arv, 'arvores.json')):
         arv = open(os.path.join(d_arv, 'arvores.json'), encoding='utf-8').read().strip()
+materials = {}
+d_mat = os.path.join(root, 'imagens', 'texturas')
+mime_mat = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'}
+if os.path.isdir(d_mat):
+    for f in sorted(os.listdir(d_mat)):
+        stem, ext = os.path.splitext(f)
+        mime = mime_mat.get(ext.lower())
+        if mime and os.path.isfile(os.path.join(d_mat, f)):
+            materials[stem] = 'data:' + mime + ';base64,' + base64.b64encode(open(os.path.join(d_mat, f), 'rb').read()).decode()
 out = (shell.replace('<script>/*THREE*/</script>', '<script>' + three + '</script>')
-            .replace('<script>/*AUDIO*/</script>', '<script>window.FORMOL_AUDIO=' + json.dumps(aud) + ';window.FORMOL_IMG=' + json.dumps(img) + ';window.FORMOL_GLB=' + json.dumps(glb) + ';window.FORMOL_TEX=' + json.dumps(tex) + ';window.FORMOL_ARV=' + arv + ';</script>')
+            .replace('<script>/*AUDIO*/</script>', '<script>window.FORMOL_AUDIO=' + json.dumps(aud) + ';window.FORMOL_IMG=' + json.dumps(img) + ';window.FORMOL_GLB=' + json.dumps(glb) + ';window.FORMOL_TEX=' + json.dumps(tex) + ';window.FORMOL_ARV=' + arv + ';window.FORMOL_MATERIALS=' + json.dumps(materials) + ';</script>')
             .replace('<script>/*GAME*/</script>', '<script>' + game + '</script>'))
 open(os.path.join(root, 'index.html'), 'w', encoding='utf-8').write(out)
-print('ok:', len(aud), 'áudios e', len(img), 'fotos embutidos → index.html')
+print('ok:', len(aud), 'áudios,', len(img), 'fotos,', len(glb), 'modelos,', len(tex), 'texturas de árvore e', len(materials), 'materiais de cenário embutidos → index.html')

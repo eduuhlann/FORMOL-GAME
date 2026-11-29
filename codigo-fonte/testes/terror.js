@@ -8,7 +8,7 @@ const S = require('path').join(__dirname, 'capturas'); require('fs').mkdirSync(S
   const ev = f => p.evaluate(f), log = (...a) => console.log(...a);
   await ev(() => { localStorage.clear(); window.__FORMOL.quickStart(); }); await p.waitForTimeout(900);
   await ev(() => { const F = window.__FORMOL; F.UI.t0 = 0; F.closeModal(); const pz = document.getElementById('pause'); if (pz) pz.style.display = 'none'; F.setPaused(false); F.AI.grace = 9999; F.AI.pos.set(120, 0, 5); F.stats.t0 = performance.now() - 120000; });
-  log('objetos no chão:', await ev(() => window.__FORMOL.DEBRIS.length), '| sfx:', await ev(() => ['sfx_gaveta', 'sfx_telefone', 'sfx_respira'].map(k => !!window.__FORMOL.A[k]).join(',')));
+  log('objetos no chão:', await ev(() => window.__FORMOL.DEBRIS.length), '| sfx:', await ev(() => ['sfx_gaveta'].map(k => !!window.__FORMOL.A[k]).join(',')));
   // gaveta 7
   await ev(() => { const F = window.__FORMOL; F.P.pos.set(4 * 2 + 1, 0, 22 * 2 + 1); F.P.yaw = Math.PI / 2; F.P.pitch = -0.1; F.sim(0.3); });
   log('gaveta disparou:', await ev(() => window.__FORMOL.SCARE.done.has('gaveta'))); await p.waitForTimeout(3200); await ev(() => window.__FORMOL.sim(2.8)); await p.waitForTimeout(500);
@@ -18,10 +18,6 @@ const S = require('path').join(__dirname, 'capturas'); require('fs').mkdirSync(S
   await p.keyboard.down('KeyW'); await ev(() => window.__FORMOL.sim(1)); await p.keyboard.up('KeyW');
   log('chutou', deb, '→ ruído', await ev(() => window.__FORMOL.P.noiseLevel.toFixed(2)), '| IA', await ev(() => window.__FORMOL.AI.state));
   await ev(() => { const F = window.__FORMOL; F.AI.grace = 9999; F.AI.pos.set(120, 0, 5); F.AI.state = 'patrol'; F.AI.path = []; });
-  // telefone
-  await ev(() => { const F = window.__FORMOL; F.P.installed = 2; F.P.pos.set(24 * 2 + 1, 0, 22 * 2 + 1); F.P.yaw = 0; F.sim(0.3); }); await p.waitForTimeout(2600); await ev(() => window.__FORMOL.sim(0.5));
-  log('telefone tocando:', await ev(() => window.__FORMOL.PHONE.ring.toFixed(1)), 'foco:', await ev(() => { const it = window.__FORMOL.findInteract(); return it && it.type; }));
-  await ev(() => window.__FORMOL.pressInteract()); await p.waitForTimeout(500); log('atendeu:', await ev(() => document.getElementById('msg').textContent));
   // vulto (alucinação)
   await ev(() => { const F = window.__FORMOL; F.P.installed = 0; F.P.pos.set(3 * 2 + 1, 0, 13 * 2 + 1); F.P.yaw = -Math.PI / 2; F.P.pitch = 0; F.fl.on = false; F.FEAR = 0.95; F.SCARE.phantomCD = 0; for (let i = 0; i < 60 && !F.PHANTOM.visible; i++) F.sim(0.2); });
   log('vulto visível:', await ev(() => window.__FORMOL.PHANTOM.visible), await ev(() => window.__FORMOL.PHANTOM.position.toArray().map(v => v.toFixed(0)).join(',')));

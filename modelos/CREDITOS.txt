@@ -11,3 +11,21 @@ Samambaia.glb — "Fern 02", Poly Haven (https://polyhaven.com/a/fern_02)
 
 imagens/arvores/*.webp — impostores (16 vistas de cor e normal) gerados por ferramentas/impostores.js a partir de
   "Fir Tree 01", "Pine Tree 01" e "Fir Sapling Medium", Poly Haven (https://polyhaven.com/models), licença CC0.
+
+Corpo.glb — "dead body from resident evil ORC"
+  Autor: aria-scorpion (https://sketchfab.com/aria-scorpion)
+  Fonte: https://sketchfab.com/3d-models/dead-body-from-resident-evil-orc-b694b49dc1ec461db20f2eca1d15674a
+  Licença declarada: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+  Uso: o corpo sentado contra a parede do esconderijo do vigia. Alterações: menos brilho no material.
+
+Varela.glb — "dead body man from resident evil orc"
+  Autor: aria-scorpion (https://sketchfab.com/aria-scorpion)
+  Fonte: https://sketchfab.com/3d-models/dead-body-man-from-resident-evil-orc-96884a89354f48fda8266e7d3c101541
+  Licença declarada: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+  Uso: o corpo do Dr. Varela, caído na diretoria. Alterações: menos brilho no material.
+
+Annah.glb — "Corpo"
+  Autor: naira001 (https://sketchfab.com/naira001)
+  Fonte: https://sketchfab.com/3d-models/corpo-2eb7dad00f6446d28f38ce68e4905d50
+  Licença declarada: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+  Uso: o corpo da Annah no banco do pátio, nos braços do Felipe e na fuga pela mata. Alterações: material menos metálico.

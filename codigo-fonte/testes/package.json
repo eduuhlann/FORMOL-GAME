@@ -8,6 +8,7 @@
     "terror": "node terror.js",
     "extras": "node extras.js",
     "saves": "node saves.js",
+    "texturas": "node texturas.js",
     "todos": "node ../ferramentas/build.js && node saves.js && node terror.js && node extras.js && node partida_completa.js"
   },
   "devDependencies": {

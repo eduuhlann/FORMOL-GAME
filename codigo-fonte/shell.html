@@ -59,6 +59,13 @@
   .achList li small{display:block;font-size:10px;opacity:.7;letter-spacing:.06em}
   #doc .paper.photo{background:#ece8dc;border:14px solid #f4f1e8;border-bottom-width:40px}
   #loadInfo{position:absolute;right:4vw;bottom:62px;font:300 11px Oswald,sans-serif;letter-spacing:.3em;color:#8fa39b}
+  #creditos{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;overflow:hidden;background:#000;transition:opacity 1.6s;cursor:pointer}
+  #creditos .cr{position:absolute;left:0;right:0;top:100%;text-align:center;color:#d4d9d2}
+  #creditos .cr.go{animation:creditos 15s linear forwards}
+  #creditos .t1{font:300 clamp(54px,9vw,120px) Oswald,Impact,sans-serif;letter-spacing:.34em;margin-right:-.34em;color:#eef2ef;text-shadow:0 0 40px rgba(180,30,20,.35)}
+  #creditos .t2{margin-top:26vh;font:300 13px Oswald,sans-serif;letter-spacing:.6em;color:#f0b35a}
+  #creditos .t3{margin-top:14px;font-family:"Special Elite","Courier New",monospace;font-size:clamp(24px,3.2vw,40px);letter-spacing:.18em}
+  @keyframes creditos{from{transform:translateY(0)}to{transform:translateY(calc(-100vh - 100%))}}
   #win_stats{font:300 12px Oswald,sans-serif;letter-spacing:.22em;color:#9fb0a9;margin:6px 0 18px;line-height:2}
   #roll{position:relative;height:150px;overflow:hidden;width:min(520px,80vw);margin:10px auto 18px;mask-image:linear-gradient(transparent,#000 25%,#000 75%,transparent);-webkit-mask-image:linear-gradient(transparent,#000 25%,#000 75%,transparent)}
   #roll .r{position:absolute;left:0;right:0;top:100%;font:300 13px Oswald,sans-serif;letter-spacing:.25em;color:#c9d4cf;line-height:2.1}
@@ -91,6 +98,26 @@
   #fz_h{margin-top:9px;font-size:11px;opacity:.7;letter-spacing:1px}
   #fz.bad #fz_bar{border-color:#ff4030;animation:fzsh .3s}#fz.bad #fz_t{color:#ff6a50}#fz.ok #fz_t{color:#7dffa0}
   @keyframes fzsh{0%,100%{transform:translateX(0)}25%{transform:translateX(-9px)}75%{transform:translateX(9px)}}
+  #cr{position:fixed;left:50%;bottom:12%;transform:translateX(-50%);display:none;text-align:center;font-family:monospace;color:#e8dcc0;text-shadow:0 0 6px #000;pointer-events:none;z-index:6}
+  #cr_t{font-size:15px;letter-spacing:3px;margin-bottom:6px}#cr.bad #cr_t{color:#ff6a50;animation:fzsh .3s}
+  #cr_h{margin-top:4px;font-size:11px;opacity:.7;letter-spacing:1px}
+  #cron{position:fixed;bottom:11%;left:50%;transform:translateX(-50%);z-index:6;display:none;font:400 38px Oswald,sans-serif;letter-spacing:.12em;color:#ff4a3a;text-shadow:0 0 18px rgba(255,40,20,.55)}
+  #cron.urgente{animation:cronP .6s infinite alternate}
+  @keyframes cronP{from{opacity:1}to{opacity:.45}}
+  #mochila{position:fixed;inset:0;z-index:23;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.78)}
+  #mochila .mo-box{width:min(720px,92vw);max-height:86vh;overflow:auto;background:linear-gradient(#1c1a16,#141310);border:1px solid #3a342a;box-shadow:0 0 80px #000,inset 0 0 60px rgba(0,0,0,.6);padding:22px 26px;color:#d9cfb8;font-family:"Special Elite","Courier New",monospace}
+  #mochila h3{margin:4px 0 10px;font:300 12px Oswald,sans-serif;letter-spacing:.4em;color:#b9a77f}
+  #mochila h3 span{float:right;letter-spacing:.15em;opacity:.7}
+  #mo_slots,#mo_docs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:14px}
+  #mochila .mo-s{position:relative;display:flex;align-items:center;gap:8px;padding:8px;background:rgba(255,255,255,.035);border:1px solid #2e2a22;font-size:12px;line-height:1.25}
+  #mochila .mo-s.sel{border-color:#d8b46a;background:rgba(216,180,106,.12);box-shadow:0 0 14px rgba(216,180,106,.25)}
+  #mochila .mo-s img{width:40px;height:40px;flex:none}
+  #mochila .mo-s b{font-weight:normal}
+  #mochila .mo-s em{position:absolute;right:6px;bottom:4px;font-style:normal;font-size:11px;color:#d8b46a}
+  #mochila .mo-vazio{grid-column:1/-1;opacity:.5;font-size:12px;padding:6px 2px}
+  #mo_info{min-height:58px;font-size:13px;line-height:1.6;border-top:1px solid #2e2a22;padding-top:10px}
+  #mo_info span{font:300 11px Oswald,sans-serif;letter-spacing:.25em;color:#b9a77f}
+  #mochila .mo-k{margin-top:12px;font:300 10px Oswald,sans-serif;letter-spacing:.3em;opacity:.55;text-align:right}
   #map{position:fixed;inset:0;z-index:8;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82)}
   #map canvas{border:1px solid #445;image-rendering:pixelated}
   .screen{position:fixed;inset:0;overflow-y:auto;padding:20px 0;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#0d1513 0%,#000 75%);text-align:center;z-index:10}
@@ -175,7 +202,10 @@
 <div id="ach"></div>
 <div id="obj"></div>
 <div id="objnew"></div>
+<div id="cron"></div>
+<div id="cr"><div id="cr_t"></div><canvas id="cr_c" width="220" height="220"></canvas><div id="cr_h">MOUSE EM CÍRCULOS NO SENTIDO HORÁRIO · OU A E D ALTERNADOS · ESC SOLTA</div></div>
 <div id="map"><canvas id="mapc" width="660" height="500"></canvas></div>
+<div id="mochila"><div class="mo-box"><h3>MOCHILA <span id="mo_bat"></span></h3><div id="mo_slots"></div><h3>DOCUMENTOS</h3><div id="mo_docs"></div><div id="mo_info"></div><div class="mo-k">← → ESCOLHER · E USAR · X LARGAR · I FECHAR</div></div></div>
 <div id="tsub"></div>
 <div id="walk"></div>
 <div id="doc"><div class="paper" id="doc_p"><h4 id="doc_t"></h4><img id="doc_img" alt=""><div id="doc_b"></div><div class="k">E · FECHAR</div></div></div>
@@ -229,7 +259,7 @@
       <span>C</span><span>agachar</span><span>F</span><span>ligar / desligar a lanterna</span>
       <span>BOTÃO DIREITO</span><span>foco concentrado (mais alcance, gasta mais bateria)</span>
       <span>E</span><span>interagir · ler · esconder · segure para instalar fusível/lâmpada</span>
-      <span>T</span><span>parar a fita do walkman</span><span>RODA DO MOUSE</span><span>↓ guardar a lanterna · ↑ pegar de volta</span><span>Q</span><span>jogar garrafa (distrai com barulho)</span><span>CONTROLE</span><span>analógicos · A interagir · B agachar · X lanterna · RT foco · LT garrafa · Y mapa</span><span>TAB</span><span>mapa de evacuação</span><span>V</span><span>balanço da câmera</span><span>ESC</span><span>pausa</span>
+      <span>T</span><span>parar a fita do walkman</span><span>RODA DO MOUSE</span><span>↓ guardar a lanterna · ↑ pegar de volta</span><span>Q</span><span>jogar garrafa (distrai com barulho)</span><span>G</span><span>acender e jogar sinalizador</span><span>I</span><span>mochila (itens e documentos)</span><span>R</span><span>trocar a pilha da lanterna</span><span>CONTROLE</span><span>analógicos · A interagir · B agachar · X lanterna · RT foco · LT garrafa · Y mapa</span><span>TAB</span><span>mapa de evacuação</span><span>V</span><span>balanço da câmera</span><span>ESC</span><span>pausa</span>
     </div>
     <div class="back">ESC · VOLTAR</div>
   </div>
@@ -286,8 +316,9 @@
   </div>
 </div>
 <div id="dead" class="screen" style="display:none"><h1 class="red" style="font-size:44px">ELE TE ACHOU</h1><h2 id="dead_sub">VOLTANDO AO ÚLTIMO CHECKPOINT</h2><button class="btn" id="retry">TENTAR DE NOVO</button></div>
+<div id="creditos"><div class="cr"><div class="t1">FORMOL</div><div class="t2">UM JOGO FEITO POR</div><div class="t3">eduuhlann</div></div></div>
 <div id="win" class="screen" style="display:none;background:radial-gradient(ellipse at center,#3a2414 0%,#000 80%)"><h1 style="font-size:44px" id="win_title">VOCÊ ESCAPOU</h1><h2 id="win_sub"></h2><div id="win_txt"></div><div id="win_stats"></div>
-<div id="roll"><div class="r">FORMOL<br>INSTITUTO SÃO LÁZARO · 2001<b>DIREÇÃO, DESIGN, CÓDIGO, ARTE E SOM</b>eduuhlann<b>VOZES (ELEVENLABS)</b>Felipe — Eric<br>Annah — Jessica<br>Nayara — Sarah<br>Locutor do rádio — Brian<br>Dr. Antônio Varela — George<br>Tomás Aurélio Reis — Will (fitas) · Liam (sussurros)<br>Enf. Celeste Amaral Reis — Matilda<br>Vigia Osmar — Bill<br>Sr. Reis — Daniel<b>CARRO DO PRÓLOGO</b>"Executive Sedan" — vinish.dev<br>licença CC BY 4.0<b>FLORESTA DO PRÓLOGO</b>Árvores e samambaias escaneadas — Poly Haven (CC0)<b>EFEITOS E TRILHA</b>ElevenLabs Sound Effects<br>Web Audio procedural<b>MOTOR</b>Three.js (MIT)<b>PARA</b>quem acende a luz para alguém que ama<br><br>Obrigado por jogar.</div></div>
+<div id="roll"><div class="r">FORMOL<b>UM JOGO FEITO POR</b>eduuhlann<br><br>Obrigado por jogar.</div></div>
 <button class="btn" id="again">JOGAR DE NOVO</button></div>
 
 <script>/*THREE*/</script>

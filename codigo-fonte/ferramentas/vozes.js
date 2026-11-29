@@ -12,7 +12,7 @@ const KEY = process.env.XI, LISTAR = !!arg('listar'), REFAZER = !!arg('refazer')
 /* ---------- textos tirados do próprio jogo ---------- */
 const game = fs.readFileSync(path.join(SRC, 'game.js'), 'utf8').split('\r').join('');
 const bloco = (ini, fim) => { const a = game.indexOf(ini); if (a < 0) throw new Error('não achei ' + ini); const b = game.indexOf(fim, a); return game.slice(a, b + fim.length); };
-const ctx = new Function(bloco('const INTRO_LINES = [', '\n];') + '\n' + bloco('const PROLOGO = [', '\n];') + '\n' + bloco('const VOICES = {', '};') + '\n' + bloco('const TAPEDATA = {', '\n};') + '\n' + bloco('const RADIO_NEW = [', '\n];') + '\n' + bloco('const RADIO_LINES = [', '\n];') + '\nreturn { INTRO_LINES, PROLOGO, TAPEDATA, RADIO_LINES };')();
+const ctx = new Function(bloco('const INTRO_LINES = [', '\n];') + '\n' + bloco('const PROLOGO = [', '\n];') + '\n' + bloco('const VOICES = {', '};') + '\n' + bloco('const TAPEDATA = {', '\n};') + '\n' + bloco('const RADIO_NEW = [', '\n];') + '\n' + bloco('const RADIO_LINES = [', '\n];') + '\n' + bloco('const FINAL_FALAS = {', '\n};') + '\n' + bloco('const FINAL_SFX = {', '\n};') + '\nreturn { INTRO_LINES, PROLOGO, TAPEDATA, RADIO_LINES, FINAL_FALAS, FINAL_SFX };')();
 
 /* ---------- elenco: vozes multilíngues (eleven_multilingual_v2) ---------- */
 const ELENCO = {
@@ -24,7 +24,10 @@ const ELENCO = {
   T: { id: 'bIHbv24MWmeRgasZH58o', s: [0.32, 0.78, 0.5] },              // Tomás
   C: { id: 'XrExE9yKIg1WjnnlVkGX', s: [0.38, 0.8, 0.4] },               // Celeste
   O: { id: 'pqHfZKP75CvOlQylNhV4', s: [0.5, 0.8, 0.25] },               // vigia Osmar
-  P: { id: 'onwK4e9ZLuTAKqWW03F9', s: [0.55, 0.8, 0.2] }                // pai do Tomás
+  P: { id: 'onwK4e9ZLuTAKqWW03F9', s: [0.55, 0.8, 0.2] },               // pai do Tomás
+  pol1: { id: 'CwhRBWXzGAHq8TQ4Fs17', s: [0.5, 0.8, 0.3] },             // policial da viatura 12 (Roger)
+  pol2: { id: 'N2lVS1w4EtoT3dr4eOWO', s: [0.4, 0.8, 0.4] },             // outro policial, nervoso (Callum)
+  pol3: { id: 'iP95p4xoKVk53GoZ742B', s: [0.6, 0.8, 0.15] }             // a central (Chris)
 };
 const FALA_PRO = { FELIPE: 'felipe', ANNAH: 'annah', 'ANNAH (CAIXA POSTAL)': 'annah', NAYARA: 'nayara', 'RÁDIO': 'radio' };
 // ambiente gravado por baixo de cada fita (efeitos sonoros gerados)
@@ -41,8 +44,7 @@ const AMBIENTE = {
   10: 'silent office at three in the morning, rain, ticking clock, distant thunder'
 };
 const SOLTAS = [
-  ['voz_annah1', 'terror', 'annah', 'Pai?'], ['voz_annah2', 'terror', 'annah', 'Tô aqui... no escuro.'], ['voz_annah3', 'terror', 'annah', 'Apaga a luz, pai.'],
-  ['voz_annah_tel', 'terror', 'annah', 'Pai? Desliga a luz. Por favor, desliga a luz.']
+  // (as visões da Annah e o telefonema foram tirados do jogo)
 ];
 
 /* ---------- direção de atuação (eleven_v3: marcações de emoção só para a voz; as legendas continuam limpas) ---------- */
@@ -64,7 +66,8 @@ ctx.PROLOGO.filter(p => p[0] === 'fala').forEach(p => jobs.push({ g: 'narracao',
 ctx.RADIO_LINES.forEach((t, i) => jobs.push({ g: 'altofalante', nome: 'radio' + i, voz: 'annah', t, proc: 'voz' }));
 for (const n in ctx.TAPEDATA) ctx.TAPEDATA[n].lines.forEach(([w, t], i) => jobs.push({ g: 'fitas', nome: `fita${n}_${i}`, voz: w, t, proc: 'fita', fita: n }));
 SOLTAS.forEach(([nome, g, voz, t]) => jobs.push({ g, nome, voz, t, proc: 'voz' }));
-const lista = jobs.filter(j => !GRUPO || j.g === GRUPO);
+for (const [k, [, voz, dir, t]] of Object.entries(ctx.FINAL_FALAS)) jobs.push({ g: 'narracao', grupo: 'final', nome: 'fin_' + k, voz, t, dir, proc: voz === 'felipe' ? 'narr' : 'policia' });
+const lista = jobs.filter(j => !GRUPO || j.g === GRUPO || j.grupo === GRUPO);
 if (LISTAR) { for (const j of lista) console.log(j.g.padEnd(12), j.nome.padEnd(14), j.voz.padEnd(7), j.t); console.log(lista.length, 'falas ·', lista.reduce((a, j) => a + j.t.length, 0), 'caracteres'); process.exit(0); }
 if (!KEY && !arg('sem-gravar')) { console.error('Defina a chave na variável XI (ela não é salva em lugar nenhum).'); process.exit(1); }
 
@@ -82,8 +85,8 @@ const MODELO = arg('modelo') || 'eleven_v4', EXPRESSIVO = /^eleven_v[34]/.test(M
 const tts = (j, out) => {
   const v = ELENCO[j.voz];
   if (!EXPRESSIVO) return api(`/v1/text-to-speech/${v.id}?output_format=mp3_44100_128`, { text: j.t, model_id: MODELO, voice_settings: { stability: v.s[0], similarity_boost: v.s[1], style: v.s[2], use_speaker_boost: true } }, out);
-  const texto = TEXTO_V3[j.nome] || ((DIRECAO[j.nome] || POR_VOZ[j.voz] || '') + ' ' + j.t).trim();
-  return api(`/v1/text-to-speech/${v.id}?output_format=mp3_44100_128`, { text: texto, model_id: MODELO, language_code: 'pt', voice_settings: { stability: ['radio', 'V', 'P'].includes(j.voz) ? 0.5 : 0.0, similarity_boost: 0.8 } }, out);
+  const texto = TEXTO_V3[j.nome] || ((j.dir || DIRECAO[j.nome] || POR_VOZ[j.voz] || '') + ' ' + j.t).trim();
+  return api(`/v1/text-to-speech/${v.id}?output_format=mp3_44100_128`, { text: texto, model_id: MODELO, language_code: 'pt', voice_settings: { stability: ['radio', 'V', 'P', 'pol3'].includes(j.voz) ? 0.5 : 0.0, similarity_boost: 0.8 } }, out);
 };
 const efeito = (texto, out) => api('/v1/sound-generation', { text: texto, duration_seconds: 22, prompt_influence: 0.45 }, out);
 
@@ -93,6 +96,7 @@ const LIMPA = 'silenceremove=start_periods=1:start_threshold=-45dB,areverse,sile
 function processar(j, raw) {
   const out = path.join(JOGO, j.g, j.nome + '.mp3');
   if (j.proc === 'narr') ff(['-i', raw, '-af', `${LIMPA},acompressor=threshold=-20dB:ratio=2.5:attack=10:release=150,loudnorm=I=-16:TP=-1.5`, '-ac', '1', '-ar', '44100', '-b:a', '64k', out]);
+  else if (j.proc === 'policia') ff(['-i', raw, '-af', `${LIMPA},highpass=f=380,lowpass=f=3000,acompressor=threshold=-28dB:ratio=6:attack=3:release=80,acrusher=bits=10:mix=0.22,loudnorm=I=-15:TP=-1.5`, '-ac', '1', '-ar', '44100', '-b:a', '64k', out]);
   else if (j.proc === 'voz') ff(['-i', raw, '-af', `${LIMPA},loudnorm=I=-16:TP=-1.5`, '-ac', '1', '-ar', '44100', '-b:a', '64k', out]);
   else {
     // fita: microfone barato dos anos 80 (banda estreita, compressão, sala pequena) + ambiente da gravação por baixo
@@ -109,6 +113,10 @@ function processar(j, raw) {
   if ((!GRUPO || GRUPO === 'fitas') && !arg('sem-gravar')) for (const n in AMBIENTE) {
     const a = path.join(RAW, 'ambiente', `fita${n}.mp3`); if (fs.existsSync(a) && !REFAZER) continue;
     process.stdout.write(`ambiente fita ${n}… `); await efeito(AMBIENTE[n], a); console.log('ok');
+  }
+  if ((!GRUPO || GRUPO === 'final') && !arg('sem-gravar')) for (const [k, txt] of Object.entries(ctx.FINAL_SFX)) {
+    const a = path.join(RAW, 'efeitos', k + '.mp3'); if (!fs.existsSync(a) || REFAZER) { process.stdout.write(`${k}… `); await efeito(txt, a); console.log('ok'); feitos++; }
+    ff(['-i', a, '-af', 'loudnorm=I=-18:TP=-1.5', '-ac', '2', '-ar', '44100', '-b:a', '96k', path.join(JOGO, 'terror', k + '.mp3')]);
   }
   for (const j of lista) {
     const raw = path.join(RAW, j.g, j.nome + '.mp3');
